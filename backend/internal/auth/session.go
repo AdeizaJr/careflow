@@ -15,10 +15,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"hospital-app/backend/internal/database"
+	"careflow/backend/internal/database"
 )
 
-const SessionCookieName = "hospital_app_session"
+const SessionCookieName = "careflow_session"
 
 var ErrUnauthenticated = errors.New("unauthenticated")
 

@@ -17,7 +17,7 @@ Mobile-responsive, multi-tenant SaaS web application for hospital & clinic opera
 ## Tech Stack
 
 - **Backend:** Go (`chi` + `pgx/v5`), Argon2id password hashing, opaque `HttpOnly` cookie sessions, CSRF protection, rate limiting, and PHI-free structured JSON logs
-- **Database:** PostgreSQL 16+ with `FORCE ROW LEVEL SECURITY`, separated migration owner (`hospital_owner`) and restricted runtime role (`app_user`, `NOBYPASSRLS`)
+- **Database:** PostgreSQL 16+ with `FORCE ROW LEVEL SECURITY`, separated migration owner (`careflow_owner`) and restricted runtime role (`app_user`, `NOBYPASSRLS`)
 - **Frontend:** React + TypeScript + Vite + Tailwind CSS + TanStack Query with lazy route-level code splitting
 
 ## Project Structure
@@ -54,7 +54,7 @@ cd frontend && npm run dev
 cd backend && go vet ./... && go test -v ./...
 
 # Live PostgreSQL cross-tenant RLS isolation & full 7-role E2E RBAC workflow (run as restricted app_user)
-cd backend && TEST_DATABASE_URL="postgres://app_user:hospital_dev_app_pw@localhost:5432/hospital_app?sslmode=disable" \
+cd backend && TEST_DATABASE_URL="postgres://app_user:careflow_dev_app_pw@localhost:5432/careflow?sslmode=disable" \
   go test -v ./internal/database ./internal/httpapi
 
 # Frontend TypeScript check & production build
@@ -70,4 +70,4 @@ Required production environment variables:
 - `COOKIE_SECURE=true` (enforced by config loader in production)
 - `APP_ORIGIN=https://your-domain.example`
 - `DATABASE_URL` connected as restricted `app_user` (`NOBYPASSRLS`) with `sslmode=require`
-- Run schema migrations separately via `./api --migrate` with `MIGRATION_DATABASE_URL` (`hospital_owner`).
+- Run schema migrations separately via `./api --migrate` with `MIGRATION_DATABASE_URL` (`careflow_owner`).

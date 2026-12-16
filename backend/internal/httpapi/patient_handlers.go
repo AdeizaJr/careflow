@@ -12,8 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"hospital-app/backend/internal/audit"
-	"hospital-app/backend/internal/auth"
+	"careflow/backend/internal/audit"
+	"careflow/backend/internal/auth"
 )
 
 type emergencyContact struct {

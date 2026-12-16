@@ -10,9 +10,9 @@ import (
 	"syscall"
 	"time"
 
-	"hospital-app/backend/internal/config"
-	"hospital-app/backend/internal/database"
-	"hospital-app/backend/internal/httpapi"
+	"careflow/backend/internal/config"
+	"careflow/backend/internal/database"
+	"careflow/backend/internal/httpapi"
 )
 
 func main() {

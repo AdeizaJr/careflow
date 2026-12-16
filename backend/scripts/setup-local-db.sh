@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DB_NAME="${POSTGRES_DB:-hospital_app}"
-OWNER_USER="${POSTGRES_USER:-hospital_owner}"
-OWNER_PASS="${POSTGRES_PASSWORD:-hospital_dev_owner_pw}"
+DB_NAME="${POSTGRES_DB:-careflow}"
+OWNER_USER="${POSTGRES_USER:-careflow_owner}"
+OWNER_PASS="${POSTGRES_PASSWORD:-careflow_dev_owner_pw}"
 APP_USER="${APP_DB_USER:-app_user}"
-APP_PASS="${APP_DB_PASSWORD:-hospital_dev_app_pw}"
+APP_PASS="${APP_DB_PASSWORD:-careflow_dev_app_pw}"
 
 echo "Configuring local PostgreSQL database '${DB_NAME}'..."
 

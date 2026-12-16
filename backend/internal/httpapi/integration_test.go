@@ -16,9 +16,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"hospital-app/backend/internal/auth"
-	"hospital-app/backend/internal/config"
-	"hospital-app/backend/internal/database"
+	"careflow/backend/internal/auth"
+	"careflow/backend/internal/config"
+	"careflow/backend/internal/database"
 )
 
 // TestEndToEndRBACAndCrossTenantWorkflow boots the full HTTP API against PostgreSQL (as app_user)

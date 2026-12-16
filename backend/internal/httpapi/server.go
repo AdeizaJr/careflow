@@ -10,10 +10,10 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
-	"hospital-app/backend/internal/audit"
-	"hospital-app/backend/internal/auth"
-	"hospital-app/backend/internal/config"
-	"hospital-app/backend/internal/database"
+	"careflow/backend/internal/audit"
+	"careflow/backend/internal/auth"
+	"careflow/backend/internal/config"
+	"careflow/backend/internal/database"
 )
 
 type Server struct {

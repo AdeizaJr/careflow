@@ -1,4 +1,4 @@
-module hospital-app/backend
+module careflow/backend
 
 go 1.22
 

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"hospital-app/backend/internal/auth"
+	"careflow/backend/internal/auth"
 )
 
 func TestSecurityHeadersMiddleware(t *testing.T) {

@@ -32,8 +32,8 @@ func Load() (Config, error) {
 		Port:                 getEnv("PORT", "8080"),
 		Env:                  getEnv("ENV", "development"),
 		AppOrigin:            getEnv("APP_ORIGIN", "http://localhost:5173"),
-		DatabaseURL:          getEnv("DATABASE_URL", "postgres://app_user:hospital_dev_app_pw@localhost:5432/hospital_app?sslmode=disable"),
-		MigrationDatabaseURL: getEnv("MIGRATION_DATABASE_URL", "postgres://hospital_owner:hospital_dev_owner_pw@localhost:5432/hospital_app?sslmode=disable"),
+		DatabaseURL:          getEnv("DATABASE_URL", "postgres://app_user:careflow_dev_app_pw@localhost:5432/careflow?sslmode=disable"),
+		MigrationDatabaseURL: getEnv("MIGRATION_DATABASE_URL", "postgres://careflow_owner:careflow_dev_owner_pw@localhost:5432/careflow?sslmode=disable"),
 		CookieSecure:         cookieSecure,
 		SessionTTL:           time.Duration(ttlHours) * time.Hour,
 	}

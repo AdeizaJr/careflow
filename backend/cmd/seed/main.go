@@ -10,9 +10,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"hospital-app/backend/internal/auth"
-	"hospital-app/backend/internal/config"
-	"hospital-app/backend/internal/database"
+	"careflow/backend/internal/auth"
+	"careflow/backend/internal/config"
+	"careflow/backend/internal/database"
 )
 
 const devPassword = "Password123!"
@@ -65,7 +65,7 @@ func main() {
 	outpatientID := upsertDepartment(ctx, db, sunriseID, "Outpatient Care")
 
 	// 3. Users & Roles
-	_ = upsertUser(ctx, db, "admin@hospitalapp.dev", "+2348000000001", "Platform Admin", pwHash, true, false)
+	_ = upsertUser(ctx, db, "admin@careflow.dev", "+2348000000001", "Platform Admin", pwHash, true, false)
 
 	hospAdminID := upsertUser(ctx, db, "hospadmin@citygeneral.dev", "+2348000000002", "Dr. Chidi Okafor", pwHash, false, false)
 	upsertMembership(ctx, db, cityID, hospAdminID, auth.RoleHospitalAdmin, nil, "")
@@ -146,7 +146,7 @@ func main() {
 	fmt.Println("  Lab Technician:      lab@citygeneral.dev")
 	fmt.Println("  Pharmacist:          pharmacy@citygeneral.dev")
 	fmt.Println("  Hospital Admin:      hospadmin@citygeneral.dev")
-	fmt.Println("  Platform Admin:      admin@hospitalapp.dev")
+	fmt.Println("  Platform Admin:      admin@careflow.dev")
 }
 
 func upsertHospital(ctx context.Context, db *database.DB, name, slug, address, phone, email, tz string) uuid.UUID {

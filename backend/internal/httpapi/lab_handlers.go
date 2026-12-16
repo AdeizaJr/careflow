@@ -13,8 +13,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"hospital-app/backend/internal/audit"
-	"hospital-app/backend/internal/auth"
+	"careflow/backend/internal/audit"
+	"careflow/backend/internal/auth"
 )
 
 type labResultDTO struct {

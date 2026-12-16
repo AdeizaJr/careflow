@@ -1,21 +1,21 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: hospital-app-postgres
+    container_name: careflow-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-hospital_app}
-      POSTGRES_USER: ${POSTGRES_USER:-hospital_owner}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hospital_dev_owner_pw}
+      POSTGRES_DB: ${POSTGRES_DB:-careflow}
+      POSTGRES_USER: ${POSTGRES_USER:-careflow_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-careflow_dev_owner_pw}
       APP_DB_USER: ${APP_DB_USER:-app_user}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-hospital_dev_app_pw}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-careflow_dev_app_pw}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./backend/migrations/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hospital_owner} -d ${POSTGRES_DB:-hospital_app}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-careflow_owner} -d ${POSTGRES_DB:-careflow}"]
       interval: 5s
       timeout: 5s
       retries: 10

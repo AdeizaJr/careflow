@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"hospital-app/backend/internal/database"
+	"careflow/backend/internal/database"
 )
 
 type Entry struct {
