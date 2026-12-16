@@ -982,6 +982,18 @@ export interface Invoice {
   payments: PaymentRecord[];
 }
 
+export interface BillableEncounter {
+  encounter_id: string;
+  hospital_patient_id: string;
+  patient_name: string;
+  patient_mrn: string;
+  doctor_name: string;
+  status: string;
+  started_at: string;
+  signed_at?: string | null;
+  has_invoice: boolean;
+}
+
 export const billingApi = {
   listCatalog: (hospitalId: string, includeInactive = false) =>
     apiRequest<{ items: ServiceCatalogItem[] }>(
@@ -1029,6 +1041,10 @@ export const billingApi = {
       `/api/v1/hospitals/${hospitalId}/billing/invoices${qs ? `?${qs}` : ""}`
     );
   },
+  listBillableEncounters: (hospitalId: string) =>
+    apiRequest<{ encounters: BillableEncounter[] }>(
+      `/api/v1/hospitals/${hospitalId}/billing/billable-encounters`
+    ),
   getInvoice: (hospitalId: string, invoiceId: string) =>
     apiRequest<{ invoice: Invoice }>(
       `/api/v1/hospitals/${hospitalId}/billing/invoices/${invoiceId}`

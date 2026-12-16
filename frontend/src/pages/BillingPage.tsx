@@ -107,6 +107,21 @@ export function BillingPage() {
     enabled: Boolean(activeHospitalId && canWriteBilling),
   });
 
+  const billableEncountersQuery = useQuery({
+    queryKey: ["staff", activeHospitalId, "billing", "billable-encounters"],
+    queryFn: () => billingApi.listBillableEncounters(activeHospitalId!),
+    enabled: Boolean(activeHospitalId && canWriteBilling),
+  });
+
+  const generateFromEncounterMutation = useMutation({
+    mutationFn: (encounterId: string) =>
+      billingApi.generateFromEncounter(activeHospitalId!, encounterId),
+    onSuccess: (res) => {
+      refreshAll();
+      setSelectedInvoiceId(res.invoice.id);
+    },
+  });
+
   if (!canWriteBilling) {
     return (
       <div className="bg-white rounded-xl border border-slate-200 p-6 text-sm text-slate-600">
@@ -191,6 +206,48 @@ export function BillingPage() {
 
       {tab === "invoices" ? (
         <>
+          {(billableEncountersQuery.data?.encounters ?? []).some(
+            (e) => !e.has_invoice
+          ) && (
+            <div className="bg-sky-50/70 border border-sky-200 rounded-xl p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-[#0f4c81] uppercase tracking-wide">
+                  Visits Ready to Bill (Auto-pulls Consultation, Labs &amp; Rx)
+                </p>
+              </div>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {(billableEncountersQuery.data?.encounters ?? [])
+                  .filter((e) => !e.has_invoice)
+                  .slice(0, 6)
+                  .map((enc) => (
+                    <div
+                      key={enc.encounter_id}
+                      className="bg-white rounded-lg border border-sky-100 p-3 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 truncate">
+                          {enc.patient_name}
+                        </p>
+                        <p className="text-xs text-slate-500 truncate">
+                          {enc.patient_mrn} • {enc.doctor_name || "Doctor"} ({enc.status})
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={generateFromEncounterMutation.isPending}
+                        onClick={() =>
+                          generateFromEncounterMutation.mutate(enc.encounter_id)
+                        }
+                        className="shrink-0 px-2.5 py-1.5 rounded-md bg-[#0f4c81] text-white text-xs font-medium hover:bg-[#0c3d68] disabled:opacity-50"
+                      >
+                        Generate Bill
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
           {showCreateForm && (
             <CreateInvoicePanel
               hospitalId={activeHospitalId!}

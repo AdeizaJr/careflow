@@ -153,6 +153,7 @@ func (s *Server) routes() {
 			r.With(auth.RequirePermission(auth.PermHospitalManage)).Patch("/billing/catalog/{catalogId}", s.handleStaffUpdateServiceCatalogItem)
 
 			r.With(auth.RequirePermission(auth.PermBillingRead)).Get("/billing/invoices", s.handleStaffListInvoices)
+			r.With(auth.RequirePermission(auth.PermBillingRead)).Get("/billing/billable-encounters", s.handleStaffListBillableEncounters)
 			r.With(auth.RequirePermission(auth.PermBillingWrite)).Post("/billing/invoices", s.handleStaffCreateInvoice)
 			r.With(auth.RequirePermission(auth.PermBillingWrite)).Post("/billing/encounters/{encounterId}/invoice", s.handleStaffGenerateInvoiceFromEncounter)
 			r.With(auth.RequirePermission(auth.PermBillingRead)).Get("/billing/invoices/{invoiceId}", s.handleStaffGetInvoice)

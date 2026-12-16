@@ -488,6 +488,64 @@ func (s *Server) handleStaffCreateInvoice(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusCreated, map[string]any{"invoice": inv})
 }
 
+type billableEncounterDTO struct {
+	EncounterID       uuid.UUID  `json:"encounter_id"`
+	HospitalPatientID uuid.UUID  `json:"hospital_patient_id"`
+	PatientName       string     `json:"patient_name"`
+	PatientMRN        string     `json:"patient_mrn"`
+	DoctorName        string     `json:"doctor_name"`
+	Status            string     `json:"status"`
+	StartedAt         time.Time  `json:"started_at"`
+	SignedAt          *time.Time `json:"signed_at,omitempty"`
+	HasInvoice        bool       `json:"has_invoice"`
+}
+
+func (s *Server) handleStaffListBillableEncounters(w http.ResponseWriter, r *http.Request) {
+	hospitalID := auth.HospitalIDFromContext(r.Context())
+
+	encounters := make([]billableEncounterDTO, 0)
+	err := s.db.WithStaffTx(r.Context(), hospitalID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(r.Context(), `
+			SELECT
+				e.id, e.hospital_patient_id,
+				hp.full_name, hp.mrn,
+				COALESCE(doc.full_name, ''),
+				e.status, e.created_at, e.signed_at,
+				EXISTS(SELECT 1 FROM invoices inv WHERE inv.encounter_id = e.id AND inv.status <> 'void')
+			FROM encounters e
+			JOIN hospital_patients hp ON hp.id = e.hospital_patient_id
+			LEFT JOIN users doc ON doc.id = COALESCE(e.signed_by_user_id, e.doctor_user_id)
+			ORDER BY e.created_at DESC
+			LIMIT 50
+		`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var b billableEncounterDTO
+			if err := rows.Scan(
+				&b.EncounterID, &b.HospitalPatientID,
+				&b.PatientName, &b.PatientMRN,
+				&b.DoctorName,
+				&b.Status, &b.StartedAt, &b.SignedAt,
+				&b.HasInvoice,
+			); err != nil {
+				return err
+			}
+			encounters = append(encounters, b)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "db_error", "failed to load billable encounters", nil)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"encounters": encounters})
+}
+
 func (s *Server) handleStaffGenerateInvoiceFromEncounter(w http.ResponseWriter, r *http.Request) {
 	hospitalID := auth.HospitalIDFromContext(r.Context())
 	actor := auth.ActorFromContext(r.Context())
