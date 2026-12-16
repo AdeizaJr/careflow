@@ -8,6 +8,7 @@ import {
   Home,
   LogOut,
   Pill,
+  Receipt,
   Shield,
   Stethoscope,
   UserRound,
@@ -71,6 +72,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     ...(hasAnyRole("nurse", "doctor") ? [staffNav[3]] : []), // Consults
     ...(hasAnyRole("lab_tech", "doctor", "nurse") ? [staffNav[4]] : []), // Lab
     ...(hasAnyRole("pharmacist", "doctor", "nurse") ? [staffNav[5]] : []), // Pharmacy
+    ...(hasAnyRole("hospital_admin", "receptionist")
+      ? [{ label: "Billing", to: "/app/billing", icon: Receipt }]
+      : []),
     ...(hasAnyRole("hospital_admin")
       ? [{ label: "Admin", to: "/app/admin", icon: Shield }]
       : []),

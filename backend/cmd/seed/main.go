@@ -138,6 +138,9 @@ func main() {
 		seedSampleClinicalOrders(ctx, db, cityID, adaChartID, doctorID, nurseID)
 	}
 
+	// 7. Seed default billing service catalog items for City General Hospital
+	seedServiceCatalog(ctx, db, cityID)
+
 	fmt.Println("\nSeed complete! Dev password for all accounts:", devPassword)
 	fmt.Println("  Patient Portal:      patient@example.com")
 	fmt.Println("  Doctor (2 clinics):  doctor@citygeneral.dev")
@@ -325,5 +328,34 @@ func seedSampleClinicalOrders(ctx context.Context, db *database.DB, hospitalID, 
 	})
 	if err != nil {
 		slog.Warn("seed sample clinical orders", "err", err)
+	}
+}
+
+func seedServiceCatalog(ctx context.Context, db *database.DB, hospitalID uuid.UUID) {
+	items := []struct {
+		code, name, category string
+		priceCents           int64
+	}{
+		{"CONS-GEN", "General Consultation", "consultation", 1500000},     // NGN 15,000.00
+		{"CONS-SPEC", "Specialist Consultation", "consultation", 2500000}, // NGN 25,000.00
+		{"LAB-CBC", "Complete Blood Count (CBC)", "lab", 850000},          // NGN 8,500.00
+		{"LAB-MAL", "Malaria Parasite RDT", "lab", 350000},                // NGN 3,500.00
+		{"RX-AML5", "Amlodipine", "pharmacy", 450000},                     // NGN 4,500.00
+		{"PROC-DRESS", "Wound Dressing", "procedure", 500000},             // NGN 5,000.00
+	}
+	err := db.WithStaffTx(ctx, hospitalID, func(tx pgx.Tx) error {
+		for _, it := range items {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO service_catalog (hospital_id, code, name, category, unit_price_cents, currency)
+				VALUES ($1, $2, $3, $4, $5, 'NGN')
+				ON CONFLICT (hospital_id, name) DO NOTHING
+			`, hospitalID, it.code, it.name, it.category, it.priceCents); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		slog.Warn("seed service catalog", "err", err)
 	}
 }

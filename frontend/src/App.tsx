@@ -40,6 +40,11 @@ const PharmacyOrdersPage = lazy(() =>
     default: m.PharmacyOrdersPage,
   }))
 );
+const BillingPage = lazy(() =>
+  import("./pages/BillingPage").then((m) => ({
+    default: m.BillingPage,
+  }))
+);
 const PatientRecordsPage = lazy(() =>
   import("./pages/PatientRecordsPage").then((m) => ({
     default: m.PatientRecordsPage,
@@ -85,6 +90,7 @@ function ProtectedRoutes() {
           <Route path="encounters" element={<EncountersPage />} />
           <Route path="lab" element={<LabOrdersPage />} />
           <Route path="pharmacy" element={<PharmacyOrdersPage />} />
+          <Route path="billing" element={<BillingPage />} />
           <Route path="records" element={<PatientRecordsPage />} />
           <Route path="profile" element={<PatientProfilePage />} />
           <Route path="*" element={<Navigate to="/app" replace />} />

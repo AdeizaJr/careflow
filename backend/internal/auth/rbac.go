@@ -28,6 +28,8 @@ const (
 	PermLabOrderWrite      Permission = "lab_order.write"
 	PermLabResultWrite     Permission = "lab_result.write"
 	PermPharmacyDispense   Permission = "pharmacy.dispense"
+	PermBillingRead        Permission = "billing.read"
+	PermBillingWrite       Permission = "billing.write"
 	PermAuditRead          Permission = "audit.read"
 )
 
@@ -39,6 +41,8 @@ var rolePermissions = map[string]map[Permission]bool{
 		PermPatientRegister:    true,
 		PermAppointmentManage:  true,
 		PermAppointmentCheckIn: true,
+		PermBillingRead:        true,
+		PermBillingWrite:       true,
 		PermAuditRead:          true,
 	},
 	RoleReceptionist: {
@@ -46,6 +50,8 @@ var rolePermissions = map[string]map[Permission]bool{
 		PermPatientRegister:    true,
 		PermAppointmentManage:  true,
 		PermAppointmentCheckIn: true,
+		PermBillingRead:        true,
+		PermBillingWrite:       true,
 	},
 	RoleNurse: {
 		PermPatientRegister:    true,

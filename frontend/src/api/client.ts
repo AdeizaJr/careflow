@@ -900,3 +900,213 @@ export const pharmacyApi = {
       { method: "PATCH", body: JSON.stringify(body) }
     ),
 };
+
+export type BillingCategory =
+  | "consultation"
+  | "lab"
+  | "pharmacy"
+  | "procedure"
+  | "other";
+
+export type InvoiceStatus =
+  | "draft"
+  | "issued"
+  | "partially_paid"
+  | "paid"
+  | "void";
+
+export type PaymentMethod = "cash" | "card" | "transfer" | "hmo" | "other";
+
+export interface ServiceCatalogItem {
+  id: string;
+  hospital_id: string;
+  code: string;
+  name: string;
+  category: BillingCategory;
+  unit_price_cents: number;
+  currency: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InvoiceLineItem {
+  id: string;
+  invoice_id: string;
+  service_catalog_id?: string | null;
+  category: BillingCategory;
+  description: string;
+  quantity: number;
+  unit_price_cents: number;
+  line_total_cents: number;
+  created_at: string;
+}
+
+export interface PaymentRecord {
+  id: string;
+  invoice_id: string;
+  receipt_number: string;
+  amount_cents: number;
+  method: PaymentMethod;
+  reference: string;
+  notes: string;
+  received_by_user_id: string;
+  received_by_name: string;
+  paid_at: string;
+}
+
+export interface Invoice {
+  id: string;
+  hospital_id: string;
+  hospital_name?: string;
+  hospital_patient_id: string;
+  patient_name: string;
+  patient_mrn: string;
+  encounter_id?: string | null;
+  appointment_id?: string | null;
+  invoice_number: string;
+  status: InvoiceStatus;
+  currency: string;
+  subtotal_cents: number;
+  discount_cents: number;
+  total_cents: number;
+  paid_cents: number;
+  balance_cents: number;
+  notes: string;
+  issued_at?: string | null;
+  voided_at?: string | null;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+  items: InvoiceLineItem[];
+  payments: PaymentRecord[];
+}
+
+export const billingApi = {
+  listCatalog: (hospitalId: string, includeInactive = false) =>
+    apiRequest<{ items: ServiceCatalogItem[] }>(
+      `/api/v1/hospitals/${hospitalId}/billing/catalog${includeInactive ? "?include_inactive=true" : ""}`
+    ),
+  createCatalogItem: (
+    hospitalId: string,
+    body: {
+      code?: string;
+      name: string;
+      category: BillingCategory;
+      unit_price_cents: number;
+      currency?: string;
+    }
+  ) =>
+    apiRequest<{ item: ServiceCatalogItem }>(
+      `/api/v1/hospitals/${hospitalId}/billing/catalog`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  updateCatalogItem: (
+    hospitalId: string,
+    catalogId: string,
+    body: Partial<{
+      code: string;
+      name: string;
+      category: BillingCategory;
+      unit_price_cents: number;
+      is_active: boolean;
+    }>
+  ) =>
+    apiRequest<{ item: ServiceCatalogItem }>(
+      `/api/v1/hospitals/${hospitalId}/billing/catalog/${catalogId}`,
+      { method: "PATCH", body: JSON.stringify(body) }
+    ),
+  listInvoices: (
+    hospitalId: string,
+    filters: { status?: string; patient_chart_id?: string } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (filters.status) params.set("status", filters.status);
+    if (filters.patient_chart_id)
+      params.set("patient_chart_id", filters.patient_chart_id);
+    const qs = params.toString();
+    return apiRequest<{ invoices: Invoice[] }>(
+      `/api/v1/hospitals/${hospitalId}/billing/invoices${qs ? `?${qs}` : ""}`
+    );
+  },
+  getInvoice: (hospitalId: string, invoiceId: string) =>
+    apiRequest<{ invoice: Invoice }>(
+      `/api/v1/hospitals/${hospitalId}/billing/invoices/${invoiceId}`
+    ),
+  createInvoice: (
+    hospitalId: string,
+    body: {
+      hospital_patient_id: string;
+      encounter_id?: string;
+      discount_cents?: number;
+      notes?: string;
+      issue_immediately?: boolean;
+      items: Array<{
+        service_catalog_id?: string;
+        category: BillingCategory;
+        description: string;
+        quantity: number;
+        unit_price_cents: number;
+      }>;
+    }
+  ) =>
+    apiRequest<{ invoice: Invoice }>(
+      `/api/v1/hospitals/${hospitalId}/billing/invoices`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  generateFromEncounter: (hospitalId: string, encounterId: string) =>
+    apiRequest<{ invoice: Invoice }>(
+      `/api/v1/hospitals/${hospitalId}/billing/encounters/${encounterId}/invoice`,
+      { method: "POST" }
+    ),
+  addInvoiceItem: (
+    hospitalId: string,
+    invoiceId: string,
+    body: {
+      service_catalog_id?: string;
+      category: BillingCategory;
+      description: string;
+      quantity: number;
+      unit_price_cents: number;
+    }
+  ) =>
+    apiRequest<{ invoice: Invoice }>(
+      `/api/v1/hospitals/${hospitalId}/billing/invoices/${invoiceId}/items`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  removeInvoiceItem: (
+    hospitalId: string,
+    invoiceId: string,
+    itemId: string
+  ) =>
+    apiRequest<{ invoice: Invoice }>(
+      `/api/v1/hospitals/${hospitalId}/billing/invoices/${invoiceId}/items/${itemId}`,
+      { method: "DELETE" }
+    ),
+  issueInvoice: (hospitalId: string, invoiceId: string) =>
+    apiRequest<{ invoice: Invoice }>(
+      `/api/v1/hospitals/${hospitalId}/billing/invoices/${invoiceId}/issue`,
+      { method: "POST" }
+    ),
+  voidInvoice: (hospitalId: string, invoiceId: string) =>
+    apiRequest<{ invoice: Invoice }>(
+      `/api/v1/hospitals/${hospitalId}/billing/invoices/${invoiceId}/void`,
+      { method: "POST" }
+    ),
+  recordPayment: (
+    hospitalId: string,
+    invoiceId: string,
+    body: {
+      amount_cents: number;
+      method: PaymentMethod;
+      reference?: string;
+      notes?: string;
+    }
+  ) =>
+    apiRequest<{ payment: PaymentRecord; invoice: Invoice }>(
+      `/api/v1/hospitals/${hospitalId}/billing/invoices/${invoiceId}/payments`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  getPatientInvoices: () =>
+    apiRequest<{ invoices: Invoice[] }>("/api/v1/patient/invoices"),
+};

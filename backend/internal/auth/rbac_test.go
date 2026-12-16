@@ -18,6 +18,9 @@ func TestRBACPermissions(t *testing.T) {
 		{"lab tech cannot dispense pharmacy", []string{RoleLabTech}, PermPharmacyDispense, false},
 		{"pharmacist can dispense", []string{RolePharmacist}, PermPharmacyDispense, true},
 		{"hospital admin can read audit logs", []string{RoleHospitalAdmin}, PermAuditRead, true},
+		{"hospital admin can write billing", []string{RoleHospitalAdmin}, PermBillingWrite, true},
+		{"receptionist can write billing", []string{RoleReceptionist}, PermBillingWrite, true},
+		{"nurse cannot write billing", []string{RoleNurse}, PermBillingWrite, false},
 		{"doctor cannot read audit logs", []string{RoleDoctor}, PermAuditRead, false},
 		{"multi-role grants union", []string{RoleDoctor, RoleHospitalAdmin}, PermStaffManage, true},
 	}

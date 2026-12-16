@@ -79,6 +79,7 @@ func (s *Server) routes() {
 			r.Post("/appointments", s.handlePatientBookAppointment)
 			r.Patch("/appointments/{appointmentId}/cancel", s.handlePatientCancelAppointment)
 			r.Get("/records", s.handlePatientRecords)
+			r.Get("/invoices", s.handlePatientListInvoices)
 		})
 
 		// Platform admin routes
@@ -145,6 +146,21 @@ func (s *Server) routes() {
 			r.With(auth.RequireAnyPermission(auth.PermPharmacyDispense, auth.PermPrescriptionWrite, auth.PermChartRead)).Get("/pharmacy-orders/{pharmacyOrderId}", s.handleStaffGetPharmacyOrder)
 			r.With(auth.RequirePermission(auth.PermPharmacyDispense)).Patch("/pharmacy-orders/{pharmacyOrderId}/status", s.handleStaffUpdatePharmacyOrderStatus)
 			r.With(auth.RequirePermission(auth.PermPharmacyDispense)).Patch("/pharmacy-orders/{pharmacyOrderId}/items/{itemId}", s.handleStaffUpdatePharmacyItem)
+
+			// Phase 5 / v2: Billing, Service Catalog, Invoices & Payment Receipts
+			r.With(auth.RequirePermission(auth.PermBillingRead)).Get("/billing/catalog", s.handleStaffListServiceCatalog)
+			r.With(auth.RequirePermission(auth.PermHospitalManage)).Post("/billing/catalog", s.handleStaffCreateServiceCatalogItem)
+			r.With(auth.RequirePermission(auth.PermHospitalManage)).Patch("/billing/catalog/{catalogId}", s.handleStaffUpdateServiceCatalogItem)
+
+			r.With(auth.RequirePermission(auth.PermBillingRead)).Get("/billing/invoices", s.handleStaffListInvoices)
+			r.With(auth.RequirePermission(auth.PermBillingWrite)).Post("/billing/invoices", s.handleStaffCreateInvoice)
+			r.With(auth.RequirePermission(auth.PermBillingWrite)).Post("/billing/encounters/{encounterId}/invoice", s.handleStaffGenerateInvoiceFromEncounter)
+			r.With(auth.RequirePermission(auth.PermBillingRead)).Get("/billing/invoices/{invoiceId}", s.handleStaffGetInvoice)
+			r.With(auth.RequirePermission(auth.PermBillingWrite)).Post("/billing/invoices/{invoiceId}/items", s.handleStaffAddInvoiceItem)
+			r.With(auth.RequirePermission(auth.PermBillingWrite)).Delete("/billing/invoices/{invoiceId}/items/{itemId}", s.handleStaffRemoveInvoiceItem)
+			r.With(auth.RequirePermission(auth.PermBillingWrite)).Post("/billing/invoices/{invoiceId}/issue", s.handleStaffIssueInvoice)
+			r.With(auth.RequirePermission(auth.PermBillingWrite)).Post("/billing/invoices/{invoiceId}/void", s.handleStaffVoidInvoice)
+			r.With(auth.RequirePermission(auth.PermBillingWrite)).Post("/billing/invoices/{invoiceId}/payments", s.handleStaffRecordPayment)
 		})
 	})
 }

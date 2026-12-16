@@ -7,18 +7,21 @@ import {
   FlaskConical,
   PackageCheck,
   Pill,
+  Receipt,
   ShieldCheck,
 } from "lucide-react";
 import {
   ApiError,
+  billingApi,
   encounterApi,
   type LabOrderStatus,
   type PharmacyOrderStatus,
   type VitalsData,
 } from "../api/client";
 import { useAuth } from "../features/auth/AuthContext";
+import { formatMoney } from "./BillingPage";
 
-type RecordsTab = "visits" | "prescriptions" | "labs" | "pharmacy";
+type RecordsTab = "visits" | "prescriptions" | "labs" | "pharmacy" | "billing";
 
 const LAB_STATUS_LABELS: Record<LabOrderStatus, string> = {
   ordered: "Ordered",
@@ -66,6 +69,12 @@ export function PatientRecordsPage() {
     enabled: Boolean(user?.patient_id),
   });
 
+  const invoicesQuery = useQuery({
+    queryKey: ["patient", "invoices"],
+    queryFn: billingApi.getPatientInvoices,
+    enabled: Boolean(user?.patient_id),
+  });
+
   if (!user?.patient_id) {
     return (
       <div className="bg-white rounded-2xl border border-slate-200 p-6 text-sm text-slate-600">
@@ -79,6 +88,7 @@ export function PatientRecordsPage() {
   const prescriptions = recordsQuery.data?.prescriptions ?? [];
   const labOrders = recordsQuery.data?.lab_orders ?? [];
   const pharmacyOrders = recordsQuery.data?.pharmacy_orders ?? [];
+  const invoices = invoicesQuery.data?.invoices ?? [];
 
   return (
     <div className="space-y-5">
@@ -141,6 +151,18 @@ export function PatientRecordsPage() {
           >
             <PackageCheck className="w-4 h-4 shrink-0" />
             Pharmacy ({pharmacyOrders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("billing")}
+            className={`min-h-[42px] px-3 rounded-lg inline-flex items-center justify-center gap-1.5 transition ${
+              tab === "billing"
+                ? "bg-white text-[#0f4c81] shadow-xs"
+                : "text-slate-600"
+            }`}
+          >
+            <Receipt className="w-4 h-4 shrink-0" />
+            Bills ({invoices.length})
           </button>
         </div>
       </div>
@@ -383,7 +405,8 @@ export function PatientRecordsPage() {
             ))}
           </div>
         )
-      ) : pharmacyOrders.length === 0 ? (
+      ) : tab === "pharmacy" ? (
+        pharmacyOrders.length === 0 ? (
         <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-600">
           No hospital pharmacy orders yet. Internal prescriptions appear here
           with live pickup status once your doctor signs the visit.
@@ -468,6 +491,84 @@ export function PatientRecordsPage() {
                   </div>
                 ))}
               </div>
+            </article>
+          ))}
+        </div>
+      )) : invoicesQuery.isLoading ? (
+        <p className="text-sm text-slate-500">Loading your bills and receipts...</p>
+      ) : invoices.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 text-sm text-slate-600">
+          No bills or receipts have been issued for your account yet.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {invoices.map((inv) => (
+            <article
+              key={inv.id}
+              className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-xs font-semibold text-[#0f4c81]">
+                      {inv.invoice_number}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                      <Building2 className="w-3.5 h-3.5" />
+                      {inv.hospital_name || "Hospital"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Issued {new Date(inv.issued_at || inv.created_at).toLocaleDateString()}
+                  </p>
+                </div>
+                <div className="sm:text-right">
+                  <p className="text-base font-bold text-slate-900">
+                    {formatMoney(inv.total_cents, inv.currency)}
+                  </p>
+                  <p className="text-xs font-medium text-slate-600 capitalize">
+                    {inv.status.replace("_", " ")} • Paid{" "}
+                    {formatMoney(inv.paid_cents, inv.currency)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="border-t border-slate-100 pt-2 space-y-1">
+                {inv.items.map((it) => (
+                  <div
+                    key={it.id}
+                    className="flex justify-between text-xs text-slate-700"
+                  >
+                    <span>
+                      {it.description} × {it.quantity}
+                    </span>
+                    <span className="font-medium">
+                      {formatMoney(it.line_total_cents, inv.currency)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {inv.payments.length > 0 && (
+                <div className="bg-emerald-50/70 rounded-xl p-3 space-y-1">
+                  <p className="text-[11px] font-semibold text-emerald-900 uppercase tracking-wide">
+                    Payment Receipts
+                  </p>
+                  {inv.payments.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex justify-between text-xs text-emerald-900"
+                    >
+                      <span>
+                        {p.receipt_number} ({p.method})
+                      </span>
+                      <span className="font-semibold">
+                        {formatMoney(p.amount_cents, inv.currency)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </article>
           ))}
         </div>
