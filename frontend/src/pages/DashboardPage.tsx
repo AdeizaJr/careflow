@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowRight,
   Building2,
   CalendarDays,
   CheckCircle2,
@@ -126,21 +127,21 @@ export function DashboardPage() {
 
     return (
       <div className="space-y-6">
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-2xs">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#0f766e]">
-                Hospital Workspace
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#0d7a6f]">
+                {activeMembership?.hospital_name ?? "Hospital"}
               </p>
               <h1 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">
-                {activeMembership?.hospital_name ?? "Hospital"}
+                Welcome back, {user.full_name}
               </h1>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {roles.map((r) => (
                 <span
                   key={r}
-                  className="px-2.5 py-1 rounded-full bg-sky-50 text-[#0f4c81] text-xs font-semibold capitalize"
+                  className="px-3 py-1 rounded-full bg-sky-50 border border-sky-100 text-[#0b3b66] text-xs font-semibold capitalize"
                 >
                   {r}
                 </span>
@@ -199,14 +200,17 @@ export function DashboardPage() {
               <Link
                 key={mod.to}
                 to={mod.to}
-                className="bg-white rounded-2xl border border-slate-200 p-5 hover:border-[#0f4c81] transition shadow-2xs flex flex-col justify-between"
+                className="group bg-white rounded-2xl border border-slate-200/80 p-5 hover:border-[#0b3b66]/40 hover:shadow-md hover:-translate-y-0.5 transition shadow-2xs flex flex-col justify-between"
               >
                 <div>
-                  <div className="h-10 w-10 rounded-xl bg-sky-50 text-[#0f4c81] flex items-center justify-center mb-3">
-                    <Icon className="w-5 h-5" />
+                  <div className="flex items-center justify-between mb-3.5">
+                    <div className="h-10 w-10 rounded-xl bg-sky-50 text-[#0b3b66] group-hover:bg-[#0b3b66] group-hover:text-white transition flex items-center justify-center">
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-300 group-hover:text-[#0b3b66] group-hover:translate-x-0.5 transition" />
                   </div>
-                  <h2 className="font-semibold text-slate-900">{mod.title}</h2>
-                  <p className="mt-1 text-sm text-slate-600">{mod.desc}</p>
+                  <h2 className="font-bold text-slate-900">{mod.title}</h2>
+                  <p className="mt-1 text-sm text-slate-600 leading-relaxed">{mod.desc}</p>
                 </div>
               </Link>
             );

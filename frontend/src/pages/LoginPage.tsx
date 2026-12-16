@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError, authApi } from "../api/client";
+import { AuthLayout } from "../components/AuthLayout";
 import { useAuth } from "../features/auth/AuthContext";
 
 export function LoginPage() {
-  const navigate = useNavigate();
   const { setAuthenticatedUser } = useAuth();
+  const navigate = useNavigate();
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -20,108 +22,93 @@ export function LoginPage() {
       await setAuthenticatedUser(res.user);
       navigate("/app", { replace: true });
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError("Unable to reach server. Please check your connection.");
-      }
+      setError(
+        err instanceof ApiError ? err.message : "Unable to sign in right now."
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-dvh flex flex-col justify-center px-4 py-10 bg-slate-50">
-      <div className="w-full max-w-md mx-auto">
-        <Link to="/" className="flex items-center justify-center gap-2.5 mb-6">
-          <div className="h-10 w-10 rounded-xl bg-[#0f4c81] flex items-center justify-center text-white font-bold text-lg">
-            +
-          </div>
-          <span className="text-xl font-bold text-[#0f4c81]">CareFlow</span>
-        </Link>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-7 shadow-xs">
-          <h1 className="text-xl font-bold text-slate-900">Sign in</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Access your Patient Portal or Hospital Staff Workspace.
-          </p>
-
-          {error && (
-            <div
-              role="alert"
-              className="mt-4 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700"
-            >
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            <div>
-              <label
-                htmlFor="email"
-                className="block text-sm font-medium text-slate-700 mb-1"
-              >
-                Email address
-              </label>
-              <input
-                id="email"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0f4c81]"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label
-                  htmlFor="password"
-                  className="block text-sm font-medium text-slate-700"
-                >
-                  Password
-                </label>
-                <Link
-                  to="/forgot-password"
-                  className="text-xs font-medium text-[#0f4c81] hover:underline"
-                >
-                  Forgot password?
-                </Link>
-              </div>
-              <input
-                id="password"
-                type="password"
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0f4c81]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full min-h-[48px] rounded-xl bg-[#0f4c81] text-white font-semibold text-base hover:bg-[#0b3962] disabled:opacity-60 transition"
-            >
-              {submitting ? "Signing in..." : "Sign in"}
-            </button>
-          </form>
-
-          <p className="mt-5 text-center text-sm text-slate-600">
-            New patient?{" "}
-            <Link
-              to="/register"
-              className="font-semibold text-[#0f766e] hover:underline"
-            >
-              Create an account
-            </Link>
-          </p>
+    <AuthLayout
+      title="Welcome back"
+      subtitle="Sign in to your Patient Portal or Hospital Staff workspace."
+    >
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-sm text-red-700"
+        >
+          {error}
         </div>
-      </div>
-    </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label
+            htmlFor="email"
+            className="block text-xs font-semibold text-slate-700 mb-1.5"
+          >
+            Email Address
+          </label>
+          <input
+            id="email"
+            type="email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+            className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0b3b66] focus:border-transparent transition"
+          />
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <label
+              htmlFor="password"
+              className="block text-xs font-semibold text-slate-700"
+            >
+              Password
+            </label>
+            <Link
+              to="/forgot-password"
+              className="text-xs font-semibold text-[#0b3b66] hover:underline"
+            >
+              Forgot password?
+            </Link>
+          </div>
+          <input
+            id="password"
+            type="password"
+            required
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="••••••••"
+            className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0b3b66] focus:border-transparent transition"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full min-h-[46px] rounded-xl bg-[#0b3b66] text-white font-semibold text-sm hover:bg-[#082d4f] disabled:opacity-60 transition shadow-xs"
+        >
+          {submitting ? "Signing in..." : "Sign in"}
+        </button>
+      </form>
+
+      <p className="text-center text-sm text-slate-600 pt-1">
+        New patient?{" "}
+        <Link
+          to="/register"
+          className="font-semibold text-[#0d7a6f] hover:underline"
+        >
+          Create an account
+        </Link>
+      </p>
+    </AuthLayout>
   );
 }
