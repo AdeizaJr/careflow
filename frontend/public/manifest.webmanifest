@@ -1,0 +1,17 @@
+{
+  "name": "CareFlow",
+  "short_name": "CareFlow",
+  "description": "Mobile-responsive hospital operations and patient care platform",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f4c81",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
