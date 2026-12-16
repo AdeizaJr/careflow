@@ -110,9 +110,16 @@ function StaffAdminTab({ hospitalId }: { hospitalId: string }) {
     text: string;
   } | null>(null);
 
+  const [lastInviteUrl, setLastInviteUrl] = useState<string>("");
+
   const staffQuery = useQuery({
     queryKey: ["admin", hospitalId, "staff"],
     queryFn: () => hospitalAdminApi.listStaff(hospitalId),
+  });
+
+  const invitesQuery = useQuery({
+    queryKey: ["admin", hospitalId, "staff-invites"],
+    queryFn: () => hospitalAdminApi.listStaffInvites(hospitalId),
   });
 
   const deptQuery = useQuery({
@@ -172,6 +179,43 @@ function StaffAdminTab({ hospitalId }: { hospitalId: string }) {
         text:
           err instanceof ApiError ? err.message : "Could not update status.",
       });
+    },
+  });
+
+  const inviteMutation = useMutation({
+    mutationFn: () =>
+      hospitalAdminApi.createStaffInvite(hospitalId, {
+        full_name: fullName,
+        email,
+        role,
+        department_id: departmentId || undefined,
+        license_number: licenseNumber || undefined,
+      }),
+    onSuccess: (res) => {
+      setLastInviteUrl(res.invite_url);
+      setFeedback({
+        type: "ok",
+        text: "Invite link generated! Share it with the staff member to onboard.",
+      });
+      setFullName("");
+      setEmail("");
+      setLicenseNumber("");
+      qc.invalidateQueries({ queryKey: ["admin", hospitalId, "staff-invites"] });
+    },
+    onError: (err) => {
+      setFeedback({
+        type: "err",
+        text:
+          err instanceof ApiError ? err.message : "Could not generate invite.",
+      });
+    },
+  });
+
+  const revokeInviteMutation = useMutation({
+    mutationFn: (inviteId: string) =>
+      hospitalAdminApi.revokeStaffInvite(hospitalId, inviteId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin", hospitalId, "staff-invites"] });
     },
   });
 
@@ -281,7 +325,82 @@ function StaffAdminTab({ hospitalId }: { hospitalId: string }) {
             {addMutation.isPending ? "Saving..." : "Assign Staff"}
           </button>
         </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button
+            type="button"
+            disabled={!fullName.trim() || !email.trim() || inviteMutation.isPending}
+            onClick={() => {
+              setFeedback(null);
+              inviteMutation.mutate();
+            }}
+            className="px-4 py-2 rounded-xl border border-[#0f4c81] text-[#0f4c81] text-xs font-semibold hover:bg-sky-50 disabled:opacity-50"
+          >
+            {inviteMutation.isPending
+              ? "Generating Invite Link..."
+              : "Or Generate Self-Onboarding Invite Link"}
+          </button>
+          {lastInviteUrl && (
+            <div className="flex items-center gap-2 bg-sky-50 border border-sky-200 rounded-lg px-3 py-1.5 text-xs">
+              <span className="font-mono text-slate-700 truncate max-w-[260px]">
+                {lastInviteUrl}
+              </span>
+              <button
+                type="button"
+                onClick={() => navigator.clipboard?.writeText(lastInviteUrl)}
+                className="font-semibold text-[#0f4c81] hover:underline shrink-0"
+              >
+                Copy
+              </button>
+            </div>
+          )}
+        </div>
       </form>
+
+      {(invitesQuery.data?.invites ?? []).length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+          <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+            Staff Invitations
+          </h3>
+          <div className="divide-y divide-slate-100">
+            {(invitesQuery.data?.invites ?? []).map((inv) => (
+              <div
+                key={inv.id}
+                className="py-2 flex items-center justify-between gap-2 text-xs"
+              >
+                <div>
+                  <span className="font-semibold text-slate-900">
+                    {inv.full_name}
+                  </span>{" "}
+                  <span className="text-slate-500">({inv.email})</span> •{" "}
+                  <span className="capitalize font-medium text-[#0f4c81]">
+                    {inv.role.replace("_", " ")}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {inv.accepted_at ? (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
+                      Accepted
+                    </span>
+                  ) : (
+                    <>
+                      <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-medium">
+                        Pending
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => revokeInviteMutation.mutate(inv.id)}
+                        className="text-red-600 hover:underline font-medium"
+                      >
+                        Revoke
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
         <div className="p-4 flex items-center gap-2 text-sm font-semibold text-slate-900">

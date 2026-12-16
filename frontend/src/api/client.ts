@@ -436,7 +436,45 @@ export const authApi = {
     apiRequest<{ ok: boolean }>("/api/v1/auth/logout", {
       method: "POST",
     }),
+  forgotPassword: (email: string) =>
+    apiRequest<{ message: string; dev_reset_link?: string }>(
+      "/api/v1/auth/forgot-password",
+      { method: "POST", body: JSON.stringify({ email }) }
+    ),
+  resetPassword: (body: { token: string; new_password: string }) =>
+    apiRequest<{ message: string }>("/api/v1/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  lookupStaffInvite: (token: string) =>
+    apiRequest<{ invite: StaffInviteItem }>(
+      `/api/v1/auth/invites/${encodeURIComponent(token)}`
+    ),
+  acceptStaffInvite: (body: {
+    token: string;
+    password?: string;
+    phone?: string;
+  }) =>
+    apiRequest<{ ok: boolean; hospital_id: string; role: string }>(
+      "/api/v1/auth/accept-invite",
+      { method: "POST", body: JSON.stringify(body) }
+    ),
 };
+
+export interface StaffInviteItem {
+  id: string;
+  hospital_id: string;
+  hospital_name?: string;
+  email: string;
+  full_name: string;
+  role: Membership["role"];
+  department_id?: string | null;
+  license_number: string;
+  invited_by_name?: string;
+  expires_at: string;
+  accepted_at?: string | null;
+  created_at: string;
+}
 
 export const hospitalApi = {
   listPublic: () =>
@@ -676,6 +714,29 @@ export const hospitalAdminApi = {
     apiRequest<{ ok: boolean }>(
       `/api/v1/hospitals/${hospitalId}/staff/${membershipId}`,
       { method: "PATCH", body: JSON.stringify(body) }
+    ),
+  listStaffInvites: (hospitalId: string) =>
+    apiRequest<{ invites: StaffInviteItem[] }>(
+      `/api/v1/hospitals/${hospitalId}/staff/invites`
+    ),
+  createStaffInvite: (
+    hospitalId: string,
+    body: {
+      email: string;
+      full_name: string;
+      role: Membership["role"];
+      department_id?: string;
+      license_number?: string;
+    }
+  ) =>
+    apiRequest<{ invite: StaffInviteItem; invite_url: string }>(
+      `/api/v1/hospitals/${hospitalId}/staff/invites`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  revokeStaffInvite: (hospitalId: string, inviteId: string) =>
+    apiRequest<{ ok: boolean }>(
+      `/api/v1/hospitals/${hospitalId}/staff/invites/${inviteId}`,
+      { method: "DELETE" }
     ),
 
   listAuditLogs: (

@@ -65,6 +65,10 @@ func (s *Server) routes() {
 		r.Route("/auth", func(r chi.Router) {
 			r.With(authLimiter.Middleware).Post("/register", s.handleRegisterPatient)
 			r.With(authLimiter.Middleware).Post("/login", s.handleLogin)
+			r.With(authLimiter.Middleware).Post("/forgot-password", s.handleForgotPassword)
+			r.With(authLimiter.Middleware).Post("/reset-password", s.handleResetPassword)
+			r.Get("/invites/{token}", s.handleLookupStaffInvite)
+			r.With(authLimiter.Middleware).Post("/accept-invite", s.handleAcceptStaffInvite)
 			r.Post("/logout", s.handleLogout)
 			r.With(auth.RequireAuth(s.sessions)).Post("/logout-all", s.handleLogoutAll)
 			r.With(auth.RequireAuth(s.sessions)).Get("/me", s.handleMe)
@@ -103,6 +107,9 @@ func (s *Server) routes() {
 			r.With(auth.RequirePermission(auth.PermStaffManage)).Get("/staff", s.handleAdminListStaff)
 			r.With(auth.RequirePermission(auth.PermStaffManage)).Post("/staff", s.handleAdminAddStaff)
 			r.With(auth.RequirePermission(auth.PermStaffManage)).Patch("/staff/{membershipId}", s.handleAdminUpdateStaff)
+			r.With(auth.RequirePermission(auth.PermStaffManage)).Get("/staff/invites", s.handleAdminListStaffInvites)
+			r.With(auth.RequirePermission(auth.PermStaffManage)).Post("/staff/invites", s.handleAdminCreateStaffInvite)
+			r.With(auth.RequirePermission(auth.PermStaffManage)).Delete("/staff/invites/{inviteId}", s.handleAdminRevokeStaffInvite)
 
 			r.With(auth.RequirePermission(auth.PermAuditRead)).Get("/audit-logs", s.handleAdminAuditLogs)
 
