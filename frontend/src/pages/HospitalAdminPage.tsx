@@ -16,6 +16,7 @@ import {
   type Membership,
 } from "../api/client";
 import { useAuth } from "../features/auth/AuthContext";
+import { useToast } from "../components/Toast";
 
 const STAFF_ROLES: { value: Membership["role"]; label: string }[] = [
   { value: "doctor", label: "Doctor" },
@@ -98,6 +99,7 @@ export function HospitalAdminPage() {
 
 function StaffAdminTab({ hospitalId }: { hospitalId: string }) {
   const qc = useQueryClient();
+  const { showToast } = useToast();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -346,7 +348,10 @@ function StaffAdminTab({ hospitalId }: { hospitalId: string }) {
               </span>
               <button
                 type="button"
-                onClick={() => navigator.clipboard?.writeText(lastInviteUrl)}
+                onClick={() => {
+                  navigator.clipboard?.writeText(lastInviteUrl);
+                  showToast("Invite link copied to clipboard");
+                }}
                 className="font-semibold text-[#0f4c81] hover:underline shrink-0"
               >
                 Copy

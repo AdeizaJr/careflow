@@ -11,6 +11,13 @@
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    color: #0f172a;
+    background-color: #f8fafc;
   }
 
   /* Ensure form inputs don't trigger iOS Safari auto-zoom on focus */
@@ -18,5 +25,15 @@
   select,
   textarea {
     font-size: 16px;
+  }
+
+  button {
+    cursor: pointer;
+  }
+}
+
+@media print {
+  body {
+    background-color: #ffffff;
   }
 }

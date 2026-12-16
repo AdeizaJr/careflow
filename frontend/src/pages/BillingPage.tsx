@@ -22,6 +22,7 @@ import {
   type PaymentMethod,
 } from "../api/client";
 import { useAuth } from "../features/auth/AuthContext";
+import { useToast } from "../components/Toast";
 
 const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
   draft: "Draft",
@@ -70,6 +71,7 @@ export function formatMoney(cents: number, currency = "NGN"): string {
 
 export function BillingPage() {
   const { user, activeHospitalId } = useAuth();
+  const { showToast } = useToast();
   const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<"invoices" | "catalog">("invoices");
@@ -119,6 +121,7 @@ export function BillingPage() {
     onSuccess: (res) => {
       refreshAll();
       setSelectedInvoiceId(res.invoice.id);
+      showToast("Draft invoice generated from visit");
     },
   });
 
@@ -669,6 +672,7 @@ function InvoiceDetailView({
   onBack: () => void;
   onUpdated: () => void;
 }) {
+  const { showToast } = useToast();
   const [payAmountNaira, setPayAmountNaira] = useState(
     (invoice.balance_cents / 100).toFixed(2)
   );
@@ -683,14 +687,20 @@ function InvoiceDetailView({
 
   const issueMutation = useMutation({
     mutationFn: () => billingApi.issueInvoice(hospitalId, invoice.id),
-    onSuccess: onUpdated,
+    onSuccess: () => {
+      showToast("Invoice issued to patient");
+      onUpdated();
+    },
     onError: (err) =>
       setActionError(err instanceof ApiError ? err.message : "Failed to issue"),
   });
 
   const voidMutation = useMutation({
     mutationFn: () => billingApi.voidInvoice(hospitalId, invoice.id),
-    onSuccess: onUpdated,
+    onSuccess: () => {
+      showToast("Invoice voided", "info");
+      onUpdated();
+    },
     onError: (err) =>
       setActionError(err instanceof ApiError ? err.message : "Failed to void"),
   });
@@ -703,9 +713,10 @@ function InvoiceDetailView({
         reference: payRef,
         notes: payNotes,
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
       setPayRef("");
       setPayNotes("");
+      showToast(`Payment recorded (${res.payment.receipt_number})`);
       onUpdated();
     },
     onError: (err) =>

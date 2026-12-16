@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
+import { ToastProvider } from "./components/Toast";
 import { AuthProvider, useAuth } from "./features/auth/AuthContext";
 
 // Route-level code splitting keeps initial 3G/mobile payload lean
@@ -117,25 +118,27 @@ function ProtectedRoutes() {
 
 export function App() {
   return (
-    <AuthProvider>
-      <Suspense
-        fallback={
-          <div className="min-h-dvh flex items-center justify-center bg-slate-50">
-            <div className="text-sm font-medium text-slate-500">Loading...</div>
-          </div>
-        }
-      >
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-          <Route path="/reset-password" element={<ResetPasswordPage />} />
-          <Route path="/accept-invite" element={<AcceptInvitePage />} />
-          <Route path="/app/*" element={<ProtectedRoutes />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Suspense>
-    </AuthProvider>
+    <ToastProvider>
+      <AuthProvider>
+        <Suspense
+          fallback={
+            <div className="min-h-dvh flex items-center justify-center bg-slate-50">
+              <div className="text-sm font-medium text-slate-500">Loading...</div>
+            </div>
+          }
+        >
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/accept-invite" element={<AcceptInvitePage />} />
+            <Route path="/app/*" element={<ProtectedRoutes />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </AuthProvider>
+    </ToastProvider>
   );
 }

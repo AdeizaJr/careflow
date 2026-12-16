@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Building2,
@@ -7,12 +7,14 @@ import {
   FlaskConical,
   Home,
   LogOut,
+  Menu,
   Pill,
   Receipt,
   Shield,
   Stethoscope,
   UserRound,
   Users,
+  X,
 } from "lucide-react";
 import { useAuth } from "../features/auth/AuthContext";
 
@@ -49,6 +51,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const [moreOpen, setMoreOpen] = useState(false);
 
   if (!user) return null;
 
@@ -87,8 +90,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     : workspace === "staff"
       ? roleFilteredStaffNav
       : patientNav;
-  // Keep mobile bottom bar focused to max 5 crisp touch tabs
-  const mobileNavItems = navItems.slice(0, 5);
+  // Keep mobile bottom bar focused to max 5 crisp touch tabs; overflow into "More" sheet
+  const hasOverflow = navItems.length > 5;
+  const mobileNavItems = hasOverflow ? navItems.slice(0, 4) : navItems;
+  const overflowNavItems = hasOverflow ? navItems.slice(4) : [];
 
   const handleSwitchWorkspace = (mode: "patient" | "staff") => {
     setWorkspace(mode);
@@ -103,7 +108,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh flex flex-col md:flex-row bg-slate-50">
       {/* Desktop / Tablet Sidebar */}
-      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-white border-r border-slate-200">
+      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-white border-r border-slate-200 print:hidden">
         <div className="flex items-center gap-2.5 h-16 px-5 border-b border-slate-200">
           <div className="h-9 w-9 rounded-lg bg-[#0f4c81] flex items-center justify-center text-white font-bold">
             +
@@ -217,9 +222,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Main Content Column */}
-      <div className="flex-1 flex flex-col md:pl-64 min-h-dvh">
+      <div className="flex-1 flex flex-col md:pl-64 min-h-dvh print:pl-0">
         {/* Mobile Top Bar */}
-        <header className="sticky top-0 z-30 md:hidden bg-white/95 backdrop-blur border-b border-slate-200 px-4 h-14 flex items-center justify-between gap-2">
+        <header className="sticky top-0 z-30 md:hidden bg-white/95 backdrop-blur border-b border-slate-200 px-4 h-14 flex items-center justify-between gap-2 print:hidden">
           <div className="flex items-center gap-2 min-w-0">
             <div className="h-8 w-8 rounded-lg bg-[#0f4c81] flex items-center justify-center text-white font-bold shrink-0">
               +
@@ -265,7 +270,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* Mobile Hospital Selector Strip (Staff only, multiple hospitals) */}
         {workspace === "staff" && uniqueHospitals.length > 1 && (
-          <div className="md:hidden bg-sky-50 border-b border-sky-100 px-4 py-2">
+          <div className="md:hidden bg-sky-50 border-b border-sky-100 px-4 py-2 print:hidden">
             <select
               aria-label="Active Hospital"
               value={activeHospitalId ?? ""}
@@ -281,19 +286,67 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         )}
 
-        <main className="flex-1 px-4 py-5 md:px-8 md:py-7 pb-24 md:pb-8 max-w-6xl w-full mx-auto">
+        <main className="flex-1 px-4 py-5 md:px-8 md:py-7 pb-24 md:pb-8 max-w-6xl w-full mx-auto print:px-0 print:py-0 print:pb-0">
           {children}
         </main>
+
+        {/* Mobile Overflow Drawer */}
+        {moreOpen && hasOverflow && (
+          <div
+            className="md:hidden fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs flex items-end print:hidden"
+            onClick={() => setMoreOpen(false)}
+          >
+            <div
+              className="w-full bg-white rounded-t-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-2 shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  More Workspaces
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMoreOpen(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+                  aria-label="Close menu"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                {overflowNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = location.pathname === item.to;
+                  return (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      onClick={() => setMoreOpen(false)}
+                      className={`flex items-center gap-2.5 p-3 rounded-xl border text-sm font-medium transition ${
+                        active
+                          ? "bg-sky-50 border-sky-200 text-[#0f4c81]"
+                          : "bg-slate-50 border-slate-200 text-slate-700"
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Mobile Bottom Tab Bar */}
         <nav
           aria-label="Primary mobile navigation"
-          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)]"
+          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)] print:hidden"
         >
           <div
             className="grid"
             style={{
-              gridTemplateColumns: `repeat(${mobileNavItems.length}, minmax(0, 1fr))`,
+              gridTemplateColumns: `repeat(${mobileNavItems.length + (hasOverflow ? 1 : 0)}, minmax(0, 1fr))`,
             }}
           >
             {mobileNavItems.map((item) => {
@@ -303,6 +356,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Link
                   key={item.to}
                   to={item.to}
+                  onClick={() => setMoreOpen(false)}
                   className={`min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition ${
                     active ? "text-[#0f4c81]" : "text-slate-500"
                   }`}
@@ -312,6 +366,20 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Link>
               );
             })}
+            {hasOverflow && (
+              <button
+                type="button"
+                onClick={() => setMoreOpen((v) => !v)}
+                className={`min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition ${
+                  moreOpen || overflowNavItems.some((i) => i.to === location.pathname)
+                    ? "text-[#0f4c81]"
+                    : "text-slate-500"
+                }`}
+              >
+                <Menu className="w-5 h-5" />
+                <span>More</span>
+              </button>
+            )}
           </div>
         </nav>
       </div>

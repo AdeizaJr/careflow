@@ -9,6 +9,7 @@ import {
   FlaskConical,
   Pill,
   Plus,
+  Receipt,
   Shield,
   ShieldCheck,
   Stethoscope,
@@ -98,6 +99,16 @@ export function DashboardPage() {
               desc: "Verify prescriptions against allergies and record dispensing.",
               to: "/app/pharmacy",
               icon: Pill,
+            },
+          ]
+        : []),
+      ...(hasAny("hospital_admin", "receptionist")
+        ? [
+            {
+              title: "Billing & Receipts",
+              desc: "Generate visit invoices, collect payments, and manage service prices.",
+              to: "/app/billing",
+              icon: Receipt,
             },
           ]
         : []),
