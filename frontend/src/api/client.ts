@@ -1199,3 +1199,31 @@ export const billingApi = {
   getPatientInvoices: () =>
     apiRequest<{ invoices: Invoice[] }>("/api/v1/patient/invoices"),
 };
+
+export interface StaffNotification {
+  id: string;
+  kind: "appointment_booked" | "patient_checked_in" | "lab_released" | "info";
+  title: string;
+  body: string;
+  link_path: string;
+  read_at?: string | null;
+  created_at: string;
+}
+
+export const notificationApi = {
+  list: (hospitalId: string) =>
+    apiRequest<{
+      notifications: StaffNotification[];
+      unread_count: number;
+    }>(`/api/v1/hospitals/${hospitalId}/notifications`),
+  markRead: (hospitalId: string, notificationId: string) =>
+    apiRequest<{ ok: boolean }>(
+      `/api/v1/hospitals/${hospitalId}/notifications/${notificationId}/read`,
+      { method: "POST" }
+    ),
+  markAllRead: (hospitalId: string) =>
+    apiRequest<{ ok: boolean }>(
+      `/api/v1/hospitals/${hospitalId}/notifications/read-all`,
+      { method: "POST" }
+    ),
+};

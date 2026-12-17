@@ -99,6 +99,9 @@ func (s *Server) routes() {
 			r.Use(auth.RequireAuth(s.sessions))
 			r.Use(auth.RequireHospitalMembership)
 			r.Get("/overview", s.handleHospitalOverview)
+			r.Get("/notifications", s.handleStaffListNotifications)
+			r.Post("/notifications/read-all", s.handleStaffMarkAllNotificationsRead)
+			r.Post("/notifications/{notificationId}/read", s.handleStaffMarkNotificationRead)
 
 			// Phase 1: Departments, Staff & Audit Logs
 			r.Get("/departments", s.handleAdminListDepartments)

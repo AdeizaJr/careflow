@@ -460,6 +460,16 @@ func (s *Server) handlePatientBookAppointment(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	s.notifyStaff(
+		r.Context(),
+		hospitalID,
+		doctorID,
+		"appointment_booked",
+		"New appointment booked",
+		fmt.Sprintf("%s booked a visit for %s", actor.FullName, matchedSlot.Start.Local().Format("Mon 02 Jan, 15:04")),
+		"/app/appointments",
+	)
+
 	s.audit.Record(r.Context(), r, audit.Entry{
 		HospitalID:   &hospitalID,
 		ActorUserID:  &actor.UserID,
@@ -985,6 +995,16 @@ func (s *Server) handleStaffBookAppointment(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	s.notifyStaff(
+		r.Context(),
+		hospitalID,
+		doctorID,
+		"appointment_booked",
+		"New appointment scheduled",
+		fmt.Sprintf("Visit scheduled for %s", matchedSlot.Start.Local().Format("Mon 02 Jan, 15:04")),
+		"/app/appointments",
+	)
+
 	s.audit.Record(r.Context(), r, audit.Entry{
 		HospitalID:   &hospitalID,
 		ActorUserID:  &actor.UserID,
@@ -1029,10 +1049,11 @@ func (s *Server) handleStaffUpdateAppointmentStatus(w http.ResponseWriter, r *ht
 
 	target := strings.TrimSpace(req.Status)
 	var currentStatus string
+	var doctorUserID uuid.UUID
 	err = s.db.WithStaffTx(r.Context(), hospitalID, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(r.Context(), `
-			SELECT status FROM appointments WHERE id = $1 FOR UPDATE
-		`, apptID).Scan(&currentStatus); err != nil {
+			SELECT status, doctor_user_id FROM appointments WHERE id = $1 FOR UPDATE
+		`, apptID).Scan(&currentStatus, &doctorUserID); err != nil {
 			return err
 		}
 		if !appointment.CanTransition(currentStatus, target) {
@@ -1058,6 +1079,18 @@ func (s *Server) handleStaffUpdateAppointmentStatus(w http.ResponseWriter, r *ht
 		}
 		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update appointment status.", nil)
 		return
+	}
+
+	if target == appointment.StatusCheckedIn {
+		s.notifyStaff(
+			r.Context(),
+			hospitalID,
+			doctorUserID,
+			"patient_checked_in",
+			"Patient checked in",
+			"A patient has checked in at reception and is waiting.",
+			"/app/appointments",
+		)
 	}
 
 	s.audit.Record(r.Context(), r, audit.Entry{

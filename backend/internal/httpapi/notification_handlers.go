@@ -1,0 +1,126 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"careflow/backend/internal/auth"
+)
+
+type notificationDTO struct {
+	ID        uuid.UUID  `json:"id"`
+	Kind      string     `json:"kind"`
+	Title     string     `json:"title"`
+	Body      string     `json:"body"`
+	LinkPath  string     `json:"link_path"`
+	ReadAt    *time.Time `json:"read_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+func (s *Server) notifyStaff(
+	ctx context.Context,
+	hospitalID, recipientUserID uuid.UUID,
+	kind, title, body, linkPath string,
+) {
+	if hospitalID == uuid.Nil || recipientUserID == uuid.Nil {
+		return
+	}
+	_, _ = s.db.Pool.Exec(ctx, `
+		SELECT create_staff_notification($1, $2, $3, $4, $5, $6)
+	`, hospitalID, recipientUserID, kind, title, body, linkPath)
+}
+
+func (s *Server) handleStaffListNotifications(w http.ResponseWriter, r *http.Request) {
+	hospitalID := auth.HospitalIDFromContext(r.Context())
+	actor := auth.ActorFromContext(r.Context())
+
+	items := make([]notificationDTO, 0)
+	var unreadCount int
+	err := s.db.WithStaffTx(r.Context(), hospitalID, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(r.Context(), `
+			SELECT COUNT(*)
+			FROM notifications
+			WHERE recipient_user_id = $1 AND read_at IS NULL
+		`, actor.UserID).Scan(&unreadCount); err != nil {
+			return err
+		}
+
+		rows, err := tx.Query(r.Context(), `
+			SELECT id, kind, title, body, link_path, read_at, created_at
+			FROM notifications
+			WHERE recipient_user_id = $1
+			ORDER BY (read_at IS NOT NULL) ASC, created_at DESC
+			LIMIT 25
+		`, actor.UserID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var n notificationDTO
+			if err := rows.Scan(&n.ID, &n.Kind, &n.Title, &n.Body, &n.LinkPath, &n.ReadAt, &n.CreatedAt); err != nil {
+				return err
+			}
+			items = append(items, n)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "DB_ERROR", "Unable to load notifications.", nil)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"notifications": items,
+		"unread_count":  unreadCount,
+	})
+}
+
+func (s *Server) handleStaffMarkNotificationRead(w http.ResponseWriter, r *http.Request) {
+	hospitalID := auth.HospitalIDFromContext(r.Context())
+	actor := auth.ActorFromContext(r.Context())
+	notifID, err := uuid.Parse(chi.URLParam(r, "notificationId"))
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, "INVALID_ID", "Invalid notification id.", nil)
+		return
+	}
+
+	err = s.db.WithStaffTx(r.Context(), hospitalID, func(tx pgx.Tx) error {
+		_, execErr := tx.Exec(r.Context(), `
+			UPDATE notifications
+			SET read_at = COALESCE(read_at, NOW())
+			WHERE id = $1 AND recipient_user_id = $2
+		`, notifID, actor.UserID)
+		return execErr
+	})
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "DB_ERROR", "Unable to update notification.", nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleStaffMarkAllNotificationsRead(w http.ResponseWriter, r *http.Request) {
+	hospitalID := auth.HospitalIDFromContext(r.Context())
+	actor := auth.ActorFromContext(r.Context())
+
+	err := s.db.WithStaffTx(r.Context(), hospitalID, func(tx pgx.Tx) error {
+		_, execErr := tx.Exec(r.Context(), `
+			UPDATE notifications
+			SET read_at = NOW()
+			WHERE recipient_user_id = $1 AND read_at IS NULL
+		`, actor.UserID)
+		return execErr
+	})
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "DB_ERROR", "Unable to mark notifications read.", nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}

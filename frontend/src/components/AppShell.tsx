@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Bell,
   Building2,
   CalendarDays,
   FileText,
@@ -16,6 +18,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { notificationApi } from "../api/client";
 import { useAuth } from "../features/auth/AuthContext";
 import { BrandLogo } from "./BrandLogo";
 
@@ -52,7 +55,37 @@ export function AppShell({ children }: { children: ReactNode }) {
   } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+
+  const notificationsQuery = useQuery({
+    queryKey: ["staff", activeHospitalId, "notifications"],
+    queryFn: () => notificationApi.list(activeHospitalId!),
+    enabled: Boolean(user && workspace === "staff" && activeHospitalId),
+    refetchInterval: 15000,
+  });
+
+  const markReadMutation = useMutation({
+    mutationFn: (id: string) => notificationApi.markRead(activeHospitalId!, id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["staff", activeHospitalId, "notifications"],
+      });
+    },
+  });
+
+  const markAllReadMutation = useMutation({
+    mutationFn: () => notificationApi.markAllRead(activeHospitalId!),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["staff", activeHospitalId, "notifications"],
+      });
+    },
+  });
+
+  const unreadCount = notificationsQuery.data?.unread_count ?? 0;
+  const notifications = notificationsQuery.data?.notifications ?? [];
 
   if (!user) return null;
 
@@ -123,8 +156,23 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-dvh flex flex-col md:flex-row bg-[#f6f8fb]">
       {/* Desktop / Tablet Sidebar */}
       <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-white border-r border-slate-200/80 print:hidden">
-        <div className="flex items-center h-16 px-5 border-b border-slate-200/80">
+        <div className="flex items-center justify-between gap-2 h-16 px-5 border-b border-slate-200/80">
           <BrandLogo size="md" showSubtitle subtitle={workspaceSubtitle} />
+          {workspace === "staff" && activeHospitalId && (
+            <button
+              type="button"
+              onClick={() => setNotifOpen((v) => !v)}
+              aria-label="Notifications"
+              className="relative p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-[#0b3b66] transition"
+            >
+              <Bell className="w-5 h-5" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Workspace Switcher */}
@@ -232,7 +280,22 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="sticky top-0 z-30 md:hidden bg-white/95 backdrop-blur border-b border-slate-200/80 px-4 h-14 flex items-center justify-between gap-2 print:hidden">
           <BrandLogo size="sm" showSubtitle subtitle={workspaceSubtitle} />
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            {workspace === "staff" && activeHospitalId && (
+              <button
+                type="button"
+                onClick={() => setNotifOpen((v) => !v)}
+                aria-label="Notifications"
+                className="relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-500 hover:text-[#0b3b66] active:bg-slate-100"
+              >
+                <Bell className="w-5 h-5" />
+                {unreadCount > 0 && (
+                  <span className="absolute top-1 right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </span>
+                )}
+              </button>
+            )}
             {canSwitch && (
               <button
                 type="button"
@@ -278,6 +341,87 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main className="flex-1 px-4 py-5 md:px-8 md:py-7 pb-24 md:pb-8 max-w-6xl w-full mx-auto print:px-0 print:py-0 print:pb-0">
           {children}
         </main>
+
+        {/* Notifications Popover */}
+        {notifOpen && workspace === "staff" && activeHospitalId && (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/20 print:hidden"
+            onClick={() => setNotifOpen(false)}
+          >
+            <div
+              className="fixed top-16 right-4 md:left-68 md:right-auto w-[calc(100vw-2rem)] max-w-sm bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+                <span className="text-sm font-bold text-slate-900">
+                  Notifications {unreadCount > 0 && `(${unreadCount})`}
+                </span>
+                <div className="flex items-center gap-2">
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => markAllReadMutation.mutate()}
+                      className="text-xs font-semibold text-[#0b3b66] hover:underline"
+                    >
+                      Mark all read
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setNotifOpen(false)}
+                    className="p-1 text-slate-400 hover:text-slate-600"
+                    aria-label="Close notifications"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                {notifications.length === 0 ? (
+                  <p className="p-6 text-center text-xs text-slate-500">
+                    You&apos;re all caught up — no notifications yet.
+                  </p>
+                ) : (
+                  notifications.map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => {
+                        if (!n.read_at) {
+                          markReadMutation.mutate(n.id);
+                        }
+                        setNotifOpen(false);
+                        navigate(n.link_path || "/app");
+                      }}
+                      className={`w-full text-left px-4 py-3 hover:bg-slate-50 transition flex items-start gap-2.5 ${
+                        !n.read_at ? "bg-sky-50/50" : ""
+                      }`}
+                    >
+                      <span
+                        className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${
+                          !n.read_at ? "bg-[#0b3b66]" : "bg-transparent"
+                        }`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-slate-900">
+                          {n.title}
+                        </p>
+                        {n.body && (
+                          <p className="text-xs text-slate-600 mt-0.5">
+                            {n.body}
+                          </p>
+                        )}
+                        <p className="text-[10px] text-slate-400 mt-1">
+                          {new Date(n.created_at).toLocaleString()}
+                        </p>
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Mobile Overflow Drawer */}
         {moreOpen && hasOverflow && (
