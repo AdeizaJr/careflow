@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -30,9 +31,11 @@ func (s *Server) notifyStaff(
 	if hospitalID == uuid.Nil || recipientUserID == uuid.Nil {
 		return
 	}
-	_, _ = s.db.Pool.Exec(ctx, `
+	if _, err := s.db.Pool.Exec(ctx, `
 		SELECT create_staff_notification($1, $2, $3, $4, $5, $6)
-	`, hospitalID, recipientUserID, kind, title, body, linkPath)
+	`, hospitalID, recipientUserID, kind, title, body, linkPath); err != nil {
+		slog.Warn("notify_staff failed", "hospital_id", hospitalID, "recipient_user_id", recipientUserID, "err", err)
+	}
 }
 
 func (s *Server) handleStaffListNotifications(w http.ResponseWriter, r *http.Request) {
