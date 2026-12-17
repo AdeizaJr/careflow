@@ -79,6 +79,7 @@ func (s *Server) routes() {
 			r.Use(auth.RequireAuth(s.sessions))
 			r.Get("/profile", s.handleGetPatientProfile)
 			r.Patch("/profile", s.handleUpdatePatientProfile)
+			r.Post("/claim-chart", s.handlePatientClaimChart)
 			r.Get("/appointments", s.handlePatientListAppointments)
 			r.Post("/appointments", s.handlePatientBookAppointment)
 			r.Patch("/appointments/{appointmentId}/cancel", s.handlePatientCancelAppointment)

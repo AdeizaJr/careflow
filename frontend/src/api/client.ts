@@ -660,6 +660,18 @@ export const patientApi = {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
+  claimChart: (body: {
+    hospital_id: string;
+    mrn: string;
+    verification: string;
+  }) =>
+    apiRequest<{ ok: boolean; chart_id: string; full_name: string }>(
+      "/api/v1/patient/claim-chart",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    ),
 };
 
 export const hospitalAdminApi = {

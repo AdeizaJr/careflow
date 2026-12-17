@@ -185,20 +185,28 @@ func (s *Server) handleStaffCreatePatient(w http.ResponseWriter, r *http.Request
 	conditionsJSON, _ := json.Marshal(cleanStringList(req.ChronicConditions))
 	ecJSON, _ := json.Marshal(req.EmergencyContact)
 
+	var linkedPatientID *uuid.UUID
+	if req.Email != "" {
+		var pid uuid.UUID
+		if lookupErr := s.db.Pool.QueryRow(r.Context(), `SELECT lookup_patient_id_by_email($1)`, req.Email).Scan(&pid); lookupErr == nil && pid != uuid.Nil {
+			linkedPatientID = &pid
+		}
+	}
+
 	var created hospitalPatientDTO
 	err := s.db.WithStaffTx(r.Context(), hospitalID, func(tx pgx.Tx) error {
 		row := tx.QueryRow(r.Context(), `
 			INSERT INTO hospital_patients (
-				hospital_id, mrn, full_name, date_of_birth, sex,
+				hospital_id, patient_id, mrn, full_name, date_of_birth, sex,
 				phone, email, blood_group, allergies, chronic_conditions, emergency_contact
 			)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 			RETURNING
 				id, hospital_id, patient_id, mrn, full_name,
 				date_of_birth, sex, phone, email, blood_group,
 				allergies, chronic_conditions, emergency_contact,
 				created_at, updated_at
-		`, hospitalID, req.MRN, req.FullName, dobPtr, req.Sex,
+		`, hospitalID, linkedPatientID, req.MRN, req.FullName, dobPtr, req.Sex,
 			req.Phone, req.Email, req.BloodGroup, allergiesJSON, conditionsJSON, ecJSON)
 		var scanErr error
 		created, scanErr = scanHospitalPatient(row)
@@ -605,4 +613,58 @@ func (s *Server) handleUpdatePatientProfile(w http.ResponseWriter, r *http.Reque
 	})
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handlePatientClaimChart(w http.ResponseWriter, r *http.Request) {
+	actor := auth.ActorFromContext(r.Context())
+	if actor.PatientID == nil {
+		writeAPIError(w, http.StatusForbidden, "PATIENT_ONLY", "Patient profile required to claim a hospital chart.", nil)
+		return
+	}
+
+	var req struct {
+		HospitalID   uuid.UUID `json:"hospital_id"`
+		MRN          string    `json:"mrn"`
+		Verification string    `json:"verification"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body.", nil)
+		return
+	}
+	req.MRN = strings.TrimSpace(req.MRN)
+	req.Verification = strings.TrimSpace(req.Verification)
+	if req.HospitalID == uuid.Nil || req.MRN == "" || req.Verification == "" {
+		writeAPIError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Hospital, MRN, and verification (Date of Birth, Phone, or Email) are required.", nil)
+		return
+	}
+
+	var chartID uuid.UUID
+	var fullName string
+	err := s.db.Pool.QueryRow(r.Context(), `
+		SELECT chart_id, full_name
+		FROM claim_hospital_patient_chart($1, $2, $3, $4)
+	`, *actor.PatientID, req.HospitalID, req.MRN, req.Verification).Scan(&chartID, &fullName)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeAPIError(w, http.StatusNotFound, "CHART_NOT_FOUND", "No unlinked chart matched that Hospital, MRN, and verification detail.", nil)
+			return
+		}
+		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to link hospital chart.", nil)
+		return
+	}
+
+	s.audit.Record(r.Context(), r, audit.Entry{
+		HospitalID:   &req.HospitalID,
+		ActorUserID:  &actor.UserID,
+		ActorRole:    "patient",
+		Action:       "patient.chart_claimed",
+		ResourceType: "hospital_patient",
+		ResourceID:   chartID.String(),
+	})
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"chart_id":  chartID,
+		"full_name": fullName,
+	})
 }

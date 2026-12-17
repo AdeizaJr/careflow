@@ -89,6 +89,10 @@ func (s *Server) handleRegisterPatient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Auto-link any walk-in hospital charts registered with the same email
+	var linkedCharts int
+	_ = tx.QueryRow(r.Context(), `SELECT link_patient_charts_by_email($1, $2)`, patientID, req.Email).Scan(&linkedCharts)
+
 	if err := tx.Commit(r.Context()); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to complete registration.", nil)
 		return

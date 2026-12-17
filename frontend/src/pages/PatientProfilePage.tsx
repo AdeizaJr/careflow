@@ -1,13 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, CheckCircle2, ShieldCheck, UserRound } from "lucide-react";
-import { ApiError, patientApi } from "../api/client";
+import { Building2, CheckCircle2, Link2, ShieldCheck, UserRound } from "lucide-react";
+import { ApiError, hospitalApi, patientApi } from "../api/client";
 import { useAuth } from "../features/auth/AuthContext";
+import { useToast } from "../components/Toast";
 
 const BLOOD_GROUPS = ["", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
 export function PatientProfilePage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const qc = useQueryClient();
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -25,6 +27,37 @@ export function PatientProfilePage() {
     queryKey: ["patient", "profile"],
     queryFn: patientApi.getMyProfile,
     enabled: Boolean(user?.patient_id),
+  });
+
+  const hospitalsQuery = useQuery({
+    queryKey: ["hospitals", "public"],
+    queryFn: hospitalApi.listPublic,
+    enabled: Boolean(user?.patient_id),
+  });
+
+  const [claimHospitalId, setClaimHospitalId] = useState("");
+  const [claimMrn, setClaimMrn] = useState("");
+  const [claimVerify, setClaimVerify] = useState("");
+  const [claimError, setClaimError] = useState("");
+
+  const claimMutation = useMutation({
+    mutationFn: patientApi.claimChart,
+    onSuccess: (res) => {
+      setClaimMrn("");
+      setClaimVerify("");
+      setClaimError("");
+      showToast(`Linked chart for ${res.full_name}`);
+      qc.invalidateQueries({ queryKey: ["patient", "profile"] });
+      qc.invalidateQueries({ queryKey: ["patient", "records"] });
+      qc.invalidateQueries({ queryKey: ["patient", "invoices"] });
+    },
+    onError: (err) => {
+      setClaimError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to link hospital chart."
+      );
+    },
   });
 
   useEffect(() => {
@@ -292,6 +325,72 @@ export function PatientProfilePage() {
             ))}
           </div>
         )}
+
+        <div className="pt-4 border-t border-slate-100 space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+              <Link2 className="w-4 h-4 text-[#0b3b66]" />
+              Link an Existing Walk-In Clinic Chart
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Registered in person at a clinic? Enter your Hospital, MRN, and
+              Date of Birth (YYYY-MM-DD) or Phone/Email to view your visits and
+              results here.
+            </p>
+          </div>
+          {claimError && (
+            <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
+              {claimError}
+            </div>
+          )}
+          <div className="grid sm:grid-cols-4 gap-2.5">
+            <select
+              value={claimHospitalId}
+              onChange={(e) => setClaimHospitalId(e.target.value)}
+              className="rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+            >
+              <option value="">Select hospital...</option>
+              {(hospitalsQuery.data?.hospitals ?? []).map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.name}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              placeholder="Hospital MRN (e.g. CGH-00001)"
+              value={claimMrn}
+              onChange={(e) => setClaimMrn(e.target.value)}
+              className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+            <input
+              type="text"
+              placeholder="DOB (YYYY-MM-DD) or Phone"
+              value={claimVerify}
+              onChange={(e) => setClaimVerify(e.target.value)}
+              className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+            <button
+              type="button"
+              disabled={
+                !claimHospitalId ||
+                !claimMrn.trim() ||
+                !claimVerify.trim() ||
+                claimMutation.isPending
+              }
+              onClick={() =>
+                claimMutation.mutate({
+                  hospital_id: claimHospitalId,
+                  mrn: claimMrn,
+                  verification: claimVerify,
+                })
+              }
+              className="rounded-xl bg-[#0d7a6f] text-white text-sm font-semibold px-4 py-2 hover:bg-[#0a635a] disabled:opacity-50"
+            >
+              {claimMutation.isPending ? "Linking..." : "Link Chart"}
+            </button>
+          </div>
+        </div>
 
         <div className="flex items-center gap-2 text-xs text-slate-500 pt-1">
           <ShieldCheck className="w-4 h-4 text-[#0f766e] shrink-0" />
