@@ -226,11 +226,12 @@ func (s *Server) handleStaffUpdatePharmacyOrderStatus(w http.ResponseWriter, r *
 	targetStatus := strings.TrimSpace(req.Status)
 	notes := strings.TrimSpace(req.Notes)
 
+	var currentStatus string
+	var patientChartID uuid.UUID
 	err = s.db.WithStaffTx(r.Context(), hospitalID, func(tx pgx.Tx) error {
-		var currentStatus string
 		if err := tx.QueryRow(r.Context(), `
-			SELECT status FROM pharmacy_orders WHERE id = $1 FOR UPDATE
-		`, orderID).Scan(&currentStatus); err != nil {
+			SELECT status, hospital_patient_id FROM pharmacy_orders WHERE id = $1 FOR UPDATE
+		`, orderID).Scan(&currentStatus, &patientChartID); err != nil {
 			return err
 		}
 		if !canTransitionPharmacyStatus(currentStatus, targetStatus) {
@@ -287,6 +288,10 @@ func (s *Server) handleStaffUpdatePharmacyOrderStatus(w http.ResponseWriter, r *
 			writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to update pharmacy order status.", nil)
 		}
 		return
+	}
+
+	if targetStatus == "ready" {
+		s.notifyPatient(r.Context(), hospitalID, patientChartID, "pharmacy_ready", "Medication ready for pickup", "Your prescription is ready at the hospital pharmacy.", "/app/records")
 	}
 
 	s.audit.Record(r.Context(), r, audit.Entry{

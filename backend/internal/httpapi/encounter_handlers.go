@@ -532,22 +532,18 @@ func (s *Server) handleStaffUpdateVitals(w http.ResponseWriter, r *http.Request)
 	req.Vitals.RecordedAt = time.Now().UTC().Format(time.RFC3339)
 	vitalsJSON, _ := json.Marshal(req.Vitals)
 
+	var doctorUserID *uuid.UUID
 	err = s.db.WithStaffTx(r.Context(), hospitalID, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(r.Context(), `
+		err := tx.QueryRow(r.Context(), `
 			UPDATE encounters
 			SET vitals = $2,
 			    chief_complaint = $3,
 			    triage_nurse_user_id = COALESCE(triage_nurse_user_id, $4),
 			    updated_at = NOW()
 			WHERE id = $1
-		`, encounterID, vitalsJSON, strings.TrimSpace(req.ChiefComplaint), actor.UserID)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
-		}
-		return nil
+			RETURNING doctor_user_id
+		`, encounterID, vitalsJSON, strings.TrimSpace(req.ChiefComplaint), actor.UserID).Scan(&doctorUserID)
+		return err
 	})
 	if err != nil {
 		if isImmutableError(err) {
@@ -560,6 +556,10 @@ func (s *Server) handleStaffUpdateVitals(w http.ResponseWriter, r *http.Request)
 		}
 		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to save vitals.", nil)
 		return
+	}
+
+	if doctorUserID != nil && *doctorUserID != uuid.Nil && *doctorUserID != actor.UserID {
+		s.notifyStaff(r.Context(), hospitalID, *doctorUserID, "triage_ready", "Triage vitals recorded", "Nurse triage vitals are ready for consultation.", "/app/encounters")
 	}
 
 	s.audit.Record(r.Context(), r, audit.Entry{
@@ -781,6 +781,7 @@ func (s *Server) handleStaffSignEncounter(w http.ResponseWriter, r *http.Request
 	})
 
 	if pharmacyOrderID != uuid.Nil {
+		s.notifyHospitalRole(r.Context(), hospitalID, auth.RolePharmacist, "pharmacy_order", "New pharmacy order", "A signed encounter generated a new internal pharmacy order.", "/app/pharmacy")
 		s.audit.Record(r.Context(), r, audit.Entry{
 			HospitalID:   &hospitalID,
 			ActorUserID:  &actor.UserID,
@@ -913,13 +914,21 @@ func (s *Server) handleStaffAddPrescription(w http.ResponseWriter, r *http.Reque
 	}
 
 	var rxID uuid.UUID
+	var allergyWarnings []string
 	err = s.db.WithStaffTx(r.Context(), hospitalID, func(tx pgx.Tx) error {
 		var chartID uuid.UUID
+		var allergiesRaw []byte
 		if err := tx.QueryRow(r.Context(), `
-			SELECT hospital_patient_id FROM encounters WHERE id = $1
-		`, encounterID).Scan(&chartID); err != nil {
+			SELECT e.hospital_patient_id, hp.allergies
+			FROM encounters e
+			JOIN hospital_patients hp ON hp.id = e.hospital_patient_id
+			WHERE e.id = $1
+		`, encounterID).Scan(&chartID, &allergiesRaw); err != nil {
 			return err
 		}
+		var allergies []string
+		_ = json.Unmarshal(allergiesRaw, &allergies)
+		allergyWarnings = checkDrugAllergies(req.DrugName, allergies)
 		return tx.QueryRow(r.Context(), `
 			INSERT INTO prescriptions (
 				hospital_id, encounter_id, hospital_patient_id, doctor_user_id,
@@ -955,7 +964,10 @@ func (s *Server) handleStaffAddPrescription(w http.ResponseWriter, r *http.Reque
 		ResourceID:   rxID.String(),
 	})
 
-	writeJSON(w, http.StatusCreated, map[string]any{"id": rxID})
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"id":               rxID,
+		"allergy_warnings": allergyWarnings,
+	})
 }
 
 func (s *Server) handleStaffDeletePrescription(w http.ResponseWriter, r *http.Request) {

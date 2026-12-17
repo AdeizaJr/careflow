@@ -354,6 +354,11 @@ function EncounterWorkspace({
   const [addendumText, setAddendumText] = useState("");
 
   // Prescription builder state
+  const templatesQuery = useQuery({
+    queryKey: ["staff", hospitalId, "templates"],
+    queryFn: () => encounterApi.listTemplates(hospitalId),
+  });
+
   const [drugName, setDrugName] = useState("");
   const [dosage, setDosage] = useState("");
   const [frequency, setFrequency] = useState("");
@@ -835,6 +840,51 @@ function EncounterWorkspace({
               </div>
             )}
 
+            {isDoctor && !isSigned && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const tpl = (templatesQuery.data?.templates ?? []).find(
+                      (t) => t.id === e.target.value
+                    );
+                    if (tpl) {
+                      setSubjective(tpl.subjective);
+                      setObjective(tpl.objective);
+                      setAssessment(tpl.assessment);
+                      setPlan(tpl.plan);
+                    }
+                  }}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs bg-white"
+                >
+                  <option value="">Apply saved SOAP template...</option>
+                  {(templatesQuery.data?.templates ?? []).map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const name = window.prompt("Template name (e.g. Malaria Workup):");
+                    if (!name?.trim()) return;
+                    await encounterApi.createTemplate(hospitalId, {
+                      name: name.trim(),
+                      subjective,
+                      objective,
+                      assessment,
+                      plan,
+                    });
+                    qc.invalidateQueries({ queryKey: ["staff", hospitalId, "templates"] });
+                  }}
+                  className="text-xs font-semibold text-[#0b3b66] hover:underline"
+                >
+                  + Save current note as template
+                </button>
+              </div>
+            )}
+
             {(
               [
                 [
@@ -996,6 +1046,48 @@ function EncounterWorkspace({
                 <Plus className="w-4 h-4 text-[#0f766e]" />
                 Add Medication Prescription
               </h2>
+
+              {(() => {
+                const dn = drugName.trim().toLowerCase();
+                const allergies = enc.patient.allergies ?? [];
+                if (!dn || allergies.length === 0) return null;
+                const conflicts = allergies.filter((raw) => {
+                  const a = raw.toLowerCase();
+                  if (dn.includes(a) || a.includes(dn)) return true;
+                  if (
+                    a.includes("penicillin") &&
+                    ["amoxicillin", "ampicillin", "augmentin", "cloxacillin"].some((m) =>
+                      dn.includes(m)
+                    )
+                  )
+                    return true;
+                  if (
+                    a.includes("sulfa") &&
+                    ["bactrim", "cotrimoxazole", "septrin", "sulfamethoxazole"].some((m) =>
+                      dn.includes(m)
+                    )
+                  )
+                    return true;
+                  if (
+                    a.includes("nsaid") &&
+                    ["ibuprofen", "diclofenac", "naproxen", "aspirin"].some((m) =>
+                      dn.includes(m)
+                    )
+                  )
+                    return true;
+                  return false;
+                });
+                if (conflicts.length === 0) return null;
+                return (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-red-50 border border-red-300 px-3.5 py-2.5 text-xs text-red-800 font-semibold"
+                  >
+                    Allergy Alert: "{drugName}" may conflict with patient&apos;s
+                    recorded allergy ({conflicts.join(", ")}).
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <input

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -126,6 +127,7 @@ func (s *Server) handleRegisterPatient(w http.ResponseWriter, r *http.Request) {
 type loginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	TOTPCode string `json:"totp_code"`
 }
 
 // Dummy valid Argon2id hash used when email is not found so login timing does not leak account existence.
@@ -146,11 +148,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var userID uuid.UUID
 	var passwordHash string
 	var isActive bool
+	var totpEnabled bool
+	var totpSecret string
 	err := s.db.Pool.QueryRow(r.Context(), `
-		SELECT id, password_hash, is_active
+		SELECT id, password_hash, is_active, totp_enabled, totp_secret
 		FROM users
 		WHERE email = $1
-	`, req.Email).Scan(&userID, &passwordHash, &isActive)
+	`, req.Email).Scan(&userID, &passwordHash, &isActive, &totpEnabled, &totpSecret)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			_, _ = auth.VerifyPassword(req.Password, dummyArgon2Hash)
@@ -171,6 +175,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		})
 		writeAPIError(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", "Invalid email or password.", nil)
 		return
+	}
+
+	if totpEnabled {
+		if strings.TrimSpace(req.TOTPCode) == "" {
+			writeAPIError(w, http.StatusUnauthorized, "TOTP_REQUIRED", "Two-factor authentication code is required.", nil)
+			return
+		}
+		if !auth.VerifyTOTPCode(totpSecret, req.TOTPCode, time.Now().UTC()) {
+			writeAPIError(w, http.StatusUnauthorized, "INVALID_TOTP", "Invalid two-factor authentication code.", nil)
+			return
+		}
 	}
 
 	if err := s.sessions.Create(r.Context(), w, r, userID); err != nil {

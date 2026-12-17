@@ -87,12 +87,18 @@ func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 				ResourceID:   userID.String(),
 			})
 
+			origin := strings.TrimRight(s.cfg.AppOrigin, "/")
+			if origin == "" {
+				origin = "http://localhost:5173"
+			}
+			resetURL := origin + "/reset-password?token=" + raw
+			s.mailer.SendAsync(
+				email,
+				"Reset your CareFlow password",
+				"Use this link within 30 minutes to reset your CareFlow password:\n\n"+resetURL,
+			)
 			if s.cfg.Env != "production" {
-				origin := strings.TrimRight(s.cfg.AppOrigin, "/")
-				if origin == "" {
-					origin = "http://localhost:5173"
-				}
-				devResetLink = origin + "/reset-password?token=" + raw
+				devResetLink = resetURL
 			}
 		}
 	}
@@ -303,6 +309,11 @@ func (s *Server) handleAdminCreateStaffInvite(w http.ResponseWriter, r *http.Req
 		origin = "http://localhost:5173"
 	}
 	inviteURL := origin + "/accept-invite?token=" + rawToken
+	s.mailer.SendAsync(
+		req.Email,
+		"You're invited to join CareFlow",
+		"Hello "+req.FullName+",\n\nYou have been invited as "+strings.ReplaceAll(req.Role, "_", " ")+".\nAccept your invitation here:\n\n"+inviteURL,
+	)
 
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"invite":     inv,
@@ -489,4 +500,76 @@ func (s *Server) handleAcceptStaffInvite(w http.ResponseWriter, r *http.Request)
 		"hospital_id": inv.hospitalID,
 		"role":        inv.role,
 	})
+}
+
+// ---------------------------------------------------------------------------
+// Two-Factor Authentication (TOTP)
+// ---------------------------------------------------------------------------
+
+func (s *Server) handle2FASetup(w http.ResponseWriter, r *http.Request) {
+	actor := auth.ActorFromContext(r.Context())
+	secret, err := auth.GenerateTOTPSecret()
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to generate 2FA secret.", nil)
+		return
+	}
+	if _, err := s.db.Pool.Exec(r.Context(), `
+		UPDATE users SET totp_secret = $2, totp_enabled = FALSE, updated_at = NOW() WHERE id = $1
+	`, actor.UserID, secret); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "DB_ERROR", "Unable to save 2FA setup.", nil)
+		return
+	}
+	uri := auth.BuildOTPAuthURI("CareFlow", actor.Email, secret)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"secret":      secret,
+		"otpauth_uri": uri,
+	})
+}
+
+func (s *Server) handle2FAEnable(w http.ResponseWriter, r *http.Request) {
+	actor := auth.ActorFromContext(r.Context())
+	var req struct {
+		Code string `json:"code"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request body.", nil)
+		return
+	}
+	var secret string
+	if err := s.db.Pool.QueryRow(r.Context(), `SELECT totp_secret FROM users WHERE id = $1`, actor.UserID).Scan(&secret); err != nil || secret == "" {
+		writeAPIError(w, http.StatusBadRequest, "SETUP_REQUIRED", "Run 2FA setup first.", nil)
+		return
+	}
+	if !auth.VerifyTOTPCode(secret, req.Code, time.Now().UTC()) {
+		writeAPIError(w, http.StatusBadRequest, "INVALID_TOTP", "Invalid authenticator code.", nil)
+		return
+	}
+	if _, err := s.db.Pool.Exec(r.Context(), `UPDATE users SET totp_enabled = TRUE, updated_at = NOW() WHERE id = $1`, actor.UserID); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "DB_ERROR", "Unable to enable 2FA.", nil)
+		return
+	}
+	s.audit.Record(r.Context(), r, audit.Entry{
+		ActorUserID:  &actor.UserID,
+		Action:       "auth.2fa_enabled",
+		ResourceType: "user",
+		ResourceID:   actor.UserID.String(),
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handle2FADisable(w http.ResponseWriter, r *http.Request) {
+	actor := auth.ActorFromContext(r.Context())
+	if _, err := s.db.Pool.Exec(r.Context(), `
+		UPDATE users SET totp_enabled = FALSE, totp_secret = '', updated_at = NOW() WHERE id = $1
+	`, actor.UserID); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "DB_ERROR", "Unable to disable 2FA.", nil)
+		return
+	}
+	s.audit.Record(r.Context(), r, audit.Entry{
+		ActorUserID:  &actor.UserID,
+		Action:       "auth.2fa_disabled",
+		ResourceType: "user",
+		ResourceID:   actor.UserID.String(),
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

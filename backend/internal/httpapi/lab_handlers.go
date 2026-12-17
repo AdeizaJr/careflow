@@ -578,11 +578,14 @@ func (s *Server) handleStaffReleaseLabOrder(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	var orderedByUserID, patientChartID uuid.UUID
+	var testName string
+	var hasCritical bool
 	err = s.db.WithStaffTx(r.Context(), hospitalID, func(tx pgx.Tx) error {
 		var status string
 		if err := tx.QueryRow(r.Context(), `
-			SELECT status FROM lab_orders WHERE id = $1 FOR UPDATE
-		`, orderID).Scan(&status); err != nil {
+			SELECT status, ordered_by_user_id, hospital_patient_id, test_name FROM lab_orders WHERE id = $1 FOR UPDATE
+		`, orderID).Scan(&status, &orderedByUserID, &patientChartID, &testName); err != nil {
 			return err
 		}
 		if status == "cancelled" {
@@ -593,6 +596,7 @@ func (s *Server) handleStaffReleaseLabOrder(w http.ResponseWriter, r *http.Reque
 		if err := tx.QueryRow(r.Context(), `SELECT COUNT(*) FROM lab_results WHERE lab_order_id = $1`, orderID).Scan(&resultCount); err != nil {
 			return err
 		}
+		_ = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM lab_results WHERE lab_order_id = $1 AND flag IN ('critical', 'abnormal'))`, orderID).Scan(&hasCritical)
 		if resultCount == 0 {
 			return fmt.Errorf("results_required")
 		}
@@ -620,6 +624,13 @@ func (s *Server) handleStaffReleaseLabOrder(w http.ResponseWriter, r *http.Reque
 		}
 		return
 	}
+
+	title := "Lab results released"
+	if hasCritical {
+		title = "Abnormal/Critical lab results released"
+	}
+	s.notifyStaff(r.Context(), hospitalID, orderedByUserID, "lab_released", title, testName+" results are ready for review.", "/app/lab")
+	s.notifyPatient(r.Context(), hospitalID, patientChartID, "lab_released", "Lab results ready", "Your "+testName+" results have been verified and released.", "/app/records")
 
 	s.audit.Record(r.Context(), r, audit.Entry{
 		HospitalID:   &hospitalID,

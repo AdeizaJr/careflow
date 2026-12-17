@@ -14,6 +14,7 @@ import (
 	"careflow/backend/internal/auth"
 	"careflow/backend/internal/config"
 	"careflow/backend/internal/database"
+	"careflow/backend/internal/notify"
 )
 
 type Server struct {
@@ -21,6 +22,7 @@ type Server struct {
 	db       *database.DB
 	sessions *auth.SessionManager
 	audit    *audit.Logger
+	mailer   *notify.Mailer
 	router   *chi.Mux
 }
 
@@ -30,6 +32,7 @@ func NewServer(cfg config.Config, db *database.DB) *Server {
 		db:       db,
 		sessions: auth.NewSessionManager(db, cfg.SessionTTL, cfg.CookieSecure),
 		audit:    audit.NewLogger(db),
+		mailer:   notify.NewMailerFromEnv(),
 		router:   chi.NewRouter(),
 	}
 	s.routes()
@@ -72,6 +75,9 @@ func (s *Server) routes() {
 			r.Post("/logout", s.handleLogout)
 			r.With(auth.RequireAuth(s.sessions)).Post("/logout-all", s.handleLogoutAll)
 			r.With(auth.RequireAuth(s.sessions)).Get("/me", s.handleMe)
+			r.With(auth.RequireAuth(s.sessions)).Post("/2fa/setup", s.handle2FASetup)
+			r.With(auth.RequireAuth(s.sessions)).Post("/2fa/enable", s.handle2FAEnable)
+			r.With(auth.RequireAuth(s.sessions)).Post("/2fa/disable", s.handle2FADisable)
 		})
 
 		// Patient Portal routes (strictly bound to actor.PatientID via PostgreSQL RLS)
@@ -85,6 +91,9 @@ func (s *Server) routes() {
 			r.Patch("/appointments/{appointmentId}/cancel", s.handlePatientCancelAppointment)
 			r.Get("/records", s.handlePatientRecords)
 			r.Get("/invoices", s.handlePatientListInvoices)
+			r.Get("/notifications", s.handlePatientListNotifications)
+			r.Post("/notifications/read-all", s.handlePatientMarkAllNotificationsRead)
+			r.Post("/notifications/{notificationId}/read", s.handlePatientMarkNotificationRead)
 		})
 
 		// Platform admin routes
@@ -143,6 +152,9 @@ func (s *Server) routes() {
 			r.With(auth.RequirePermission(auth.PermEncounterSign)).Post("/encounters/{encounterId}/addenda", s.handleStaffAddAddendum)
 			r.With(auth.RequirePermission(auth.PermPrescriptionWrite)).Post("/encounters/{encounterId}/prescriptions", s.handleStaffAddPrescription)
 			r.With(auth.RequirePermission(auth.PermPrescriptionWrite)).Delete("/encounters/{encounterId}/prescriptions/{prescriptionId}", s.handleStaffDeletePrescription)
+			r.With(auth.RequirePermission(auth.PermChartRead)).Get("/templates", s.handleStaffListClinicalTemplates)
+			r.With(auth.RequirePermission(auth.PermEncounterWrite)).Post("/templates", s.handleStaffCreateClinicalTemplate)
+			r.With(auth.RequirePermission(auth.PermEncounterWrite)).Delete("/templates/{templateId}", s.handleStaffDeleteClinicalTemplate)
 
 			// Phase 4: Lab Orders, Structured Lab Results & Pharmacy Dispensing
 			r.With(auth.RequirePermission(auth.PermLabOrderWrite)).Post("/encounters/{encounterId}/lab-orders", s.handleStaffCreateLabOrder)
@@ -157,6 +169,9 @@ func (s *Server) routes() {
 			r.With(auth.RequireAnyPermission(auth.PermPharmacyDispense, auth.PermPrescriptionWrite, auth.PermChartRead)).Get("/pharmacy-orders/{pharmacyOrderId}", s.handleStaffGetPharmacyOrder)
 			r.With(auth.RequirePermission(auth.PermPharmacyDispense)).Patch("/pharmacy-orders/{pharmacyOrderId}/status", s.handleStaffUpdatePharmacyOrderStatus)
 			r.With(auth.RequirePermission(auth.PermPharmacyDispense)).Patch("/pharmacy-orders/{pharmacyOrderId}/items/{itemId}", s.handleStaffUpdatePharmacyItem)
+			r.With(auth.RequireAnyPermission(auth.PermPharmacyDispense, auth.PermHospitalManage)).Get("/pharmacy-inventory", s.handleStaffListPharmacyInventory)
+			r.With(auth.RequireAnyPermission(auth.PermPharmacyDispense, auth.PermHospitalManage)).Post("/pharmacy-inventory", s.handleStaffCreatePharmacyInventoryItem)
+			r.With(auth.RequireAnyPermission(auth.PermPharmacyDispense, auth.PermHospitalManage)).Patch("/pharmacy-inventory/{inventoryId}", s.handleStaffUpdatePharmacyInventoryItem)
 
 			// Phase 5 / v2: Billing, Service Catalog, Invoices & Payment Receipts
 			r.With(auth.RequirePermission(auth.PermBillingRead)).Get("/billing/catalog", s.handleStaffListServiceCatalog)
@@ -164,6 +179,7 @@ func (s *Server) routes() {
 			r.With(auth.RequirePermission(auth.PermHospitalManage)).Patch("/billing/catalog/{catalogId}", s.handleStaffUpdateServiceCatalogItem)
 
 			r.With(auth.RequirePermission(auth.PermBillingRead)).Get("/billing/invoices", s.handleStaffListInvoices)
+			r.With(auth.RequirePermission(auth.PermBillingRead)).Get("/billing/hmo-claims", s.handleStaffListHMOClaims)
 			r.With(auth.RequirePermission(auth.PermBillingRead)).Get("/billing/billable-encounters", s.handleStaffListBillableEncounters)
 			r.With(auth.RequirePermission(auth.PermBillingWrite)).Post("/billing/invoices", s.handleStaffCreateInvoice)
 			r.With(auth.RequirePermission(auth.PermBillingWrite)).Post("/billing/encounters/{encounterId}/invoice", s.handleStaffGenerateInvoiceFromEncounter)

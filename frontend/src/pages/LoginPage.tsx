@@ -10,6 +10,8 @@ export function LoginPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [totpCode, setTotpCode] = useState("");
+  const [needsTotp, setNeedsTotp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -18,10 +20,17 @@ export function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      const res = await authApi.login({ email, password });
+      const res = await authApi.login({
+        email,
+        password,
+        totp_code: totpCode.trim() || undefined,
+      });
       await setAuthenticatedUser(res.user);
       navigate("/app", { replace: true });
     } catch (err) {
+      if (err instanceof ApiError && (err.code === "TOTP_REQUIRED" || err.code === "INVALID_TOTP")) {
+        setNeedsTotp(true);
+      }
       setError(
         err instanceof ApiError ? err.message : "Unable to sign in right now."
       );
@@ -90,6 +99,29 @@ export function LoginPage() {
             className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0b3b66] focus:border-transparent transition"
           />
         </div>
+
+        {needsTotp && (
+          <div>
+            <label
+              htmlFor="totp_code"
+              className="block text-xs font-semibold text-slate-700 mb-1.5"
+            >
+              Authenticator Code (6 digits)
+            </label>
+            <input
+              id="totp_code"
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              required
+              autoFocus
+              value={totpCode}
+              onChange={(e) => setTotpCode(e.target.value)}
+              placeholder="123456"
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white text-slate-900 font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-[#0b3b66] focus:border-transparent transition"
+            />
+          </div>
+        )}
 
         <button
           type="submit"

@@ -74,7 +74,7 @@ export function BillingPage() {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 
-  const [tab, setTab] = useState<"invoices" | "catalog">("invoices");
+  const [tab, setTab] = useState<"invoices" | "hmo" | "catalog">("invoices");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(
     null
@@ -181,6 +181,17 @@ export function BillingPage() {
               }`}
             >
               Invoices
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("hmo")}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition ${
+                tab === "hmo"
+                  ? "bg-[#0f4c81] text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              HMO Claims
             </button>
             <button
               type="button"
@@ -351,6 +362,11 @@ export function BillingPage() {
             </div>
           )}
         </>
+      ) : tab === "hmo" ? (
+        <HMOClaimsTab
+          hospitalId={activeHospitalId!}
+          onSelectInvoice={(id) => setSelectedInvoiceId(id)}
+        />
       ) : (
         <ServiceCatalogTab
           hospitalId={activeHospitalId!}
@@ -381,6 +397,10 @@ function CreateInvoicePanel({
 }) {
   const [patientChartId, setPatientChartId] = useState("");
   const [discountNaira, setDiscountNaira] = useState("0");
+  const [payerType, setPayerType] = useState<"self_pay" | "hmo">("self_pay");
+  const [hmoProvider, setHmoProvider] = useState("");
+  const [hmoMemberId, setHmoMemberId] = useState("");
+  const [hmoCoveredNaira, setHmoCoveredNaira] = useState("0");
   const [notes, setNotes] = useState("");
   const [issueImmediately, setIssueImmediately] = useState(true);
   const [lines, setLines] = useState<
@@ -411,6 +431,13 @@ function CreateInvoicePanel({
       billingApi.createInvoice(hospitalId, {
         hospital_patient_id: patientChartId,
         discount_cents: Math.round((parseFloat(discountNaira) || 0) * 100),
+        payer_type: payerType,
+        hmo_provider: payerType === "hmo" ? hmoProvider : "",
+        hmo_member_id: payerType === "hmo" ? hmoMemberId : "",
+        hmo_covered_cents:
+          payerType === "hmo"
+            ? Math.round((parseFloat(hmoCoveredNaira) || 0) * 100)
+            : 0,
         notes,
         issue_immediately: issueImmediately,
         items: lines.map((l) => ({
@@ -604,7 +631,20 @@ function CreateInvoicePanel({
         ))}
       </div>
 
-      <div className="grid sm:grid-cols-2 gap-3">
+      <div className="grid sm:grid-cols-3 gap-3">
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">
+            Payer Type
+          </label>
+          <select
+            value={payerType}
+            onChange={(e) => setPayerType(e.target.value as "self_pay" | "hmo")}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+          >
+            <option value="self_pay">Self-Pay</option>
+            <option value="hmo">HMO / Insurance</option>
+          </select>
+        </div>
         <div>
           <label className="block text-xs font-medium text-slate-700 mb-1">
             Discount (NGN)
@@ -631,6 +671,48 @@ function CreateInvoicePanel({
           />
         </div>
       </div>
+
+      {payerType === "hmo" && (
+        <div className="grid sm:grid-cols-3 gap-3 bg-sky-50/60 border border-sky-200 rounded-xl p-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              HMO Provider
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. Hygeia HMO"
+              value={hmoProvider}
+              onChange={(e) => setHmoProvider(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Member / Enrollee ID
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. HYG-99402"
+              value={hmoMemberId}
+              onChange={(e) => setHmoMemberId(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              HMO Covered Amount (NGN)
+            </label>
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              value={hmoCoveredNaira}
+              onChange={(e) => setHmoCoveredNaira(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+            />
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-slate-100">
         <label className="inline-flex items-center gap-2 text-xs text-slate-700">
@@ -1199,6 +1281,83 @@ function ServiceCatalogTab({
           </table>
         )}
       </div>
+    </div>
+  );
+}
+
+function HMOClaimsTab({
+  hospitalId,
+  onSelectInvoice,
+}: {
+  hospitalId: string;
+  onSelectInvoice: (id: string) => void;
+}) {
+  const claimsQuery = useQuery({
+    queryKey: ["staff", hospitalId, "billing", "hmo-claims"],
+    queryFn: () => billingApi.listHMOClaims(hospitalId),
+  });
+
+  const claims = claimsQuery.data?.claims ?? [];
+  const totalClaimed = claimsQuery.data?.total_claimed_cents ?? 0;
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Total HMO Claimable
+          </p>
+          <p className="text-2xl font-bold text-[#0b3b66] mt-1">
+            {formatMoney(totalClaimed, "NGN")}
+          </p>
+        </div>
+        <span className="text-xs text-slate-500">
+          {claims.length} HMO invoice{claims.length === 1 ? "" : "s"}
+        </span>
+      </div>
+
+      {claimsQuery.isLoading ? (
+        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+          Loading HMO claims...
+        </div>
+      ) : claims.length === 0 ? (
+        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+          No HMO / insurance invoices yet. Select <strong>HMO / Insurance</strong>{" "}
+          when creating an invoice.
+        </div>
+      ) : (
+        <div className="grid gap-3">
+          {claims.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => onSelectInvoice(c.id)}
+              className="w-full text-left bg-white rounded-xl border border-slate-200 p-4 hover:border-[#0b3b66] transition flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+            >
+              <div>
+                <p className="font-mono text-xs font-semibold text-[#0b3b66]">
+                  {c.invoice_number} • {c.hmo_provider || "HMO"} (
+                  {c.hmo_member_id || "No ID"})
+                </p>
+                <p className="font-semibold text-slate-900 mt-0.5">
+                  {c.patient_name}{" "}
+                  <span className="text-xs font-normal text-slate-500">
+                    ({c.patient_mrn})
+                  </span>
+                </p>
+              </div>
+              <div className="sm:text-right">
+                <p className="text-sm font-bold text-[#0d7a6f]">
+                  HMO Covered: {formatMoney(c.hmo_covered_cents ?? 0, c.currency)}
+                </p>
+                <p className="text-xs text-slate-500">
+                  Total Bill: {formatMoney(c.total_cents, c.currency)}
+                </p>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

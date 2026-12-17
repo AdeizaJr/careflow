@@ -40,6 +40,7 @@ const ITEM_STATUS_STYLES: Record<PharmacyItemStatus, string> = {
 
 export function PharmacyOrdersPage() {
   const { user, activeHospitalId } = useAuth();
+  const [tab, setTab] = useState<"queue" | "inventory">("queue");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
@@ -94,15 +95,48 @@ export function PharmacyOrdersPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-          Pharmacy Orders &amp; Dispensing
-        </h1>
-        <p className="text-sm text-slate-600">
-          Verify signed prescriptions against patient allergies, add counseling
-          notes, and update pickup and dispensing status.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
+            Pharmacy Orders &amp; Dispensing
+          </h1>
+          <p className="text-sm text-slate-600">
+            Verify signed prescriptions against patient allergies, add counseling
+            notes, and manage stock inventory.
+          </p>
+        </div>
+        {isPharmacist && (
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 self-start">
+            <button
+              type="button"
+              onClick={() => setTab("queue")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                tab === "queue"
+                  ? "bg-[#0b3b66] text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Dispensing Queue
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("inventory")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                tab === "inventory"
+                  ? "bg-[#0b3b66] text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Stock &amp; Expiry
+            </button>
+          </div>
+        )}
       </div>
+
+      {tab === "inventory" && isPharmacist ? (
+        <PharmacyInventoryPanel hospitalId={activeHospitalId!} />
+      ) : (
+        <>
 
       {/* Status Filter Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -208,6 +242,8 @@ export function PharmacyOrdersPage() {
             </button>
           ))}
         </div>
+      )}
+        </>
       )}
     </div>
   );
@@ -636,6 +672,202 @@ function PharmacyItemCard({
           </div>
         )
       )}
+    </div>
+  );
+}
+
+function PharmacyInventoryPanel({ hospitalId }: { hospitalId: string }) {
+  const qc = useQueryClient();
+  const [drugName, setDrugName] = useState("");
+  const [batchNumber, setBatchNumber] = useState("");
+  const [qty, setQty] = useState("100");
+  const [reorder, setReorder] = useState("20");
+  const [unit, setUnit] = useState("tablets");
+  const [expiryDate, setExpiryDate] = useState("");
+
+  const invQuery = useQuery({
+    queryKey: ["staff", hospitalId, "pharmacy-inventory"],
+    queryFn: () => pharmacyApi.listInventory(hospitalId),
+  });
+
+  const addMutation = useMutation({
+    mutationFn: () =>
+      pharmacyApi.createInventoryItem(hospitalId, {
+        drug_name: drugName,
+        batch_number: batchNumber,
+        quantity_on_hand: parseInt(qty, 10) || 0,
+        reorder_level: parseInt(reorder, 10) || 0,
+        unit,
+        expiry_date: expiryDate || undefined,
+      }),
+    onSuccess: () => {
+      setDrugName("");
+      setBatchNumber("");
+      setExpiryDate("");
+      qc.invalidateQueries({
+        queryKey: ["staff", hospitalId, "pharmacy-inventory"],
+      });
+    },
+  });
+
+  const adjustMutation = useMutation({
+    mutationFn: ({ id, nextQty }: { id: string; nextQty: number }) =>
+      pharmacyApi.updateInventoryItem(hospitalId, id, {
+        quantity_on_hand: Math.max(0, nextQty),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({
+        queryKey: ["staff", hospitalId, "pharmacy-inventory"],
+      });
+    },
+  });
+
+  const items = invQuery.data?.items ?? [];
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+        <h2 className="text-sm font-semibold text-slate-900">
+          Add Medication Stock Batch
+        </h2>
+        <div className="grid sm:grid-cols-6 gap-2.5">
+          <input
+            type="text"
+            placeholder="Drug name *"
+            value={drugName}
+            onChange={(e) => setDrugName(e.target.value)}
+            className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          />
+          <input
+            type="text"
+            placeholder="Batch #"
+            value={batchNumber}
+            onChange={(e) => setBatchNumber(e.target.value)}
+            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          />
+          <input
+            type="number"
+            min={0}
+            placeholder="Qty"
+            value={qty}
+            onChange={(e) => setQty(e.target.value)}
+            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          />
+          <input
+            type="date"
+            value={expiryDate}
+            onChange={(e) => setExpiryDate(e.target.value)}
+            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          />
+          <button
+            type="button"
+            disabled={!drugName.trim() || addMutation.isPending}
+            onClick={() => addMutation.mutate()}
+            className="rounded-xl bg-[#0b3b66] text-white text-xs font-semibold px-4 py-2 hover:bg-[#082d4f] disabled:opacity-50"
+          >
+            {addMutation.isPending ? "Adding..." : "Add Stock"}
+          </button>
+        </div>
+        <div className="flex gap-3 text-xs text-slate-500">
+          <label className="inline-flex items-center gap-1.5">
+            Unit:
+            <input
+              type="text"
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              className="w-24 rounded border border-slate-300 px-2 py-1 text-xs"
+            />
+          </label>
+          <label className="inline-flex items-center gap-1.5">
+            Reorder Alert Level:
+            <input
+              type="number"
+              min={0}
+              value={reorder}
+              onChange={(e) => setReorder(e.target.value)}
+              className="w-20 rounded border border-slate-300 px-2 py-1 text-xs"
+            />
+          </label>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        {invQuery.isLoading ? (
+          <p className="p-6 text-center text-sm text-slate-500">
+            Loading inventory...
+          </p>
+        ) : items.length === 0 ? (
+          <p className="p-6 text-center text-sm text-slate-500">
+            No stock batches recorded yet.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {items.map((it) => (
+              <div
+                key={it.id}
+                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-semibold text-slate-900">
+                      {it.drug_name}
+                    </span>
+                    {it.batch_number && (
+                      <span className="font-mono text-xs text-slate-500">
+                        Batch {it.batch_number}
+                      </span>
+                    )}
+                    {it.is_low_stock && (
+                      <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 text-[11px] font-semibold">
+                        Low Stock
+                      </span>
+                    )}
+                    {it.is_expiring_soon && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">
+                        Expiring Soon
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    On hand:{" "}
+                    <strong className="text-slate-800">
+                      {it.quantity_on_hand} {it.unit}
+                    </strong>{" "}
+                    (Reorder at {it.reorder_level})
+                    {it.expiry_date && ` • Expires ${it.expiry_date}`}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      adjustMutation.mutate({
+                        id: it.id,
+                        nextQty: it.quantity_on_hand - 10,
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-medium hover:bg-slate-50"
+                  >
+                    -10
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      adjustMutation.mutate({
+                        id: it.id,
+                        nextQty: it.quantity_on_hand + 10,
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-medium hover:bg-slate-50"
+                  >
+                    +10
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

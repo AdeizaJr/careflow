@@ -417,10 +417,23 @@ export async function apiRequest<T>(
 
 export const authApi = {
   me: () => apiRequest<{ user: Actor }>("/api/v1/auth/me"),
-  login: (body: { email: string; password: string }) =>
+  login: (body: { email: string; password: string; totp_code?: string }) =>
     apiRequest<{ user: Actor }>("/api/v1/auth/login", {
       method: "POST",
       body: JSON.stringify(body),
+    }),
+  setup2FA: () =>
+    apiRequest<{ secret: string; otpauth_uri: string }>("/api/v1/auth/2fa/setup", {
+      method: "POST",
+    }),
+  enable2FA: (code: string) =>
+    apiRequest<{ ok: boolean }>("/api/v1/auth/2fa/enable", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  disable2FA: () =>
+    apiRequest<{ ok: boolean }>("/api/v1/auth/2fa/disable", {
+      method: "POST",
     }),
   registerPatient: (body: {
     full_name: string;
@@ -838,9 +851,32 @@ export const encounterApi = {
       fulfillment_channel: "internal_pharmacy" | "external_pharmacy";
     }
   ) =>
-    apiRequest<{ id: string }>(
+    apiRequest<{ id: string; allergy_warnings?: string[] }>(
       `/api/v1/hospitals/${hospitalId}/encounters/${encounterId}/prescriptions`,
       { method: "POST", body: JSON.stringify(body) }
+    ),
+  listTemplates: (hospitalId: string) =>
+    apiRequest<{ templates: ClinicalTemplate[] }>(
+      `/api/v1/hospitals/${hospitalId}/templates`
+    ),
+  createTemplate: (
+    hospitalId: string,
+    body: {
+      name: string;
+      subjective: string;
+      objective: string;
+      assessment: string;
+      plan: string;
+    }
+  ) =>
+    apiRequest<{ template: ClinicalTemplate }>(
+      `/api/v1/hospitals/${hospitalId}/templates`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  deleteTemplate: (hospitalId: string, templateId: string) =>
+    apiRequest<{ ok: boolean }>(
+      `/api/v1/hospitals/${hospitalId}/templates/${templateId}`,
+      { method: "DELETE" }
     ),
   deletePrescription: (
     hospitalId: string,
@@ -972,7 +1008,60 @@ export const pharmacyApi = {
       `/api/v1/hospitals/${hospitalId}/pharmacy-orders/${pharmacyOrderId}/items/${itemId}`,
       { method: "PATCH", body: JSON.stringify(body) }
     ),
+  listInventory: (hospitalId: string) =>
+    apiRequest<{ items: PharmacyInventoryItem[] }>(
+      `/api/v1/hospitals/${hospitalId}/pharmacy-inventory`
+    ),
+  createInventoryItem: (
+    hospitalId: string,
+    body: {
+      drug_name: string;
+      batch_number?: string;
+      quantity_on_hand: number;
+      reorder_level: number;
+      unit?: string;
+      expiry_date?: string;
+    }
+  ) =>
+    apiRequest<{ item: PharmacyInventoryItem }>(
+      `/api/v1/hospitals/${hospitalId}/pharmacy-inventory`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  updateInventoryItem: (
+    hospitalId: string,
+    inventoryId: string,
+    body: { quantity_on_hand?: number; reorder_level?: number }
+  ) =>
+    apiRequest<{ item: PharmacyInventoryItem }>(
+      `/api/v1/hospitals/${hospitalId}/pharmacy-inventory/${inventoryId}`,
+      { method: "PATCH", body: JSON.stringify(body) }
+    ),
 };
+
+export interface ClinicalTemplate {
+  id: string;
+  hospital_id: string;
+  name: string;
+  subjective: string;
+  objective: string;
+  assessment: string;
+  plan: string;
+  created_at: string;
+}
+
+export interface PharmacyInventoryItem {
+  id: string;
+  hospital_id: string;
+  drug_name: string;
+  batch_number: string;
+  quantity_on_hand: number;
+  reorder_level: number;
+  unit: string;
+  expiry_date?: string | null;
+  is_low_stock: boolean;
+  is_expiring_soon: boolean;
+  updated_at: string;
+}
 
 export type BillingCategory =
   | "consultation"
@@ -1045,6 +1134,10 @@ export interface Invoice {
   total_cents: number;
   paid_cents: number;
   balance_cents: number;
+  payer_type?: "self_pay" | "hmo";
+  hmo_provider?: string;
+  hmo_member_id?: string;
+  hmo_covered_cents?: number;
   notes: string;
   issued_at?: string | null;
   voided_at?: string | null;
@@ -1128,6 +1221,10 @@ export const billingApi = {
       hospital_patient_id: string;
       encounter_id?: string;
       discount_cents?: number;
+      payer_type?: "self_pay" | "hmo";
+      hmo_provider?: string;
+      hmo_member_id?: string;
+      hmo_covered_cents?: number;
       notes?: string;
       issue_immediately?: boolean;
       items: Array<{
@@ -1142,6 +1239,10 @@ export const billingApi = {
     apiRequest<{ invoice: Invoice }>(
       `/api/v1/hospitals/${hospitalId}/billing/invoices`,
       { method: "POST", body: JSON.stringify(body) }
+    ),
+  listHMOClaims: (hospitalId: string) =>
+    apiRequest<{ claims: Invoice[]; total_claimed_cents: number }>(
+      `/api/v1/hospitals/${hospitalId}/billing/hmo-claims`
     ),
   generateFromEncounter: (hospitalId: string, encounterId: string) =>
     apiRequest<{ invoice: Invoice }>(
@@ -1202,7 +1303,15 @@ export const billingApi = {
 
 export interface StaffNotification {
   id: string;
-  kind: "appointment_booked" | "patient_checked_in" | "lab_released" | "info";
+  kind:
+    | "appointment_booked"
+    | "patient_checked_in"
+    | "triage_ready"
+    | "lab_released"
+    | "pharmacy_order"
+    | "pharmacy_ready"
+    | "invoice_issued"
+    | "info";
   title: string;
   body: string;
   link_path: string;
@@ -1226,4 +1335,18 @@ export const notificationApi = {
       `/api/v1/hospitals/${hospitalId}/notifications/read-all`,
       { method: "POST" }
     ),
+  listPatient: () =>
+    apiRequest<{
+      notifications: StaffNotification[];
+      unread_count: number;
+    }>("/api/v1/patient/notifications"),
+  markPatientRead: (notificationId: string) =>
+    apiRequest<{ ok: boolean }>(
+      `/api/v1/patient/notifications/${notificationId}/read`,
+      { method: "POST" }
+    ),
+  markAllPatientRead: () =>
+    apiRequest<{ ok: boolean }>("/api/v1/patient/notifications/read-all", {
+      method: "POST",
+    }),
 };

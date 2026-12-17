@@ -71,6 +71,10 @@ type invoiceDTO struct {
 	TotalCents        int64            `json:"total_cents"`
 	PaidCents         int64            `json:"paid_cents"`
 	BalanceCents      int64            `json:"balance_cents"`
+	PayerType         string           `json:"payer_type"`
+	HMOProvider       string           `json:"hmo_provider"`
+	HMOMemberID       string           `json:"hmo_member_id"`
+	HMOCoveredCents   int64            `json:"hmo_covered_cents"`
 	Notes             string           `json:"notes"`
 	IssuedAt          *time.Time       `json:"issued_at,omitempty"`
 	VoidedAt          *time.Time       `json:"voided_at,omitempty"`
@@ -282,6 +286,7 @@ func (s *Server) handleStaffListInvoices(w http.ResponseWriter, r *http.Request)
 				inv.encounter_id, inv.appointment_id,
 				inv.invoice_number, inv.status, inv.currency,
 				inv.subtotal_cents, inv.discount_cents, inv.total_cents, inv.paid_cents,
+				inv.payer_type, inv.hmo_provider, inv.hmo_member_id, inv.hmo_covered_cents,
 				inv.notes, inv.issued_at, inv.voided_at,
 				COALESCE(u.full_name, ''), inv.created_at, inv.updated_at
 			FROM invoices inv
@@ -305,6 +310,7 @@ func (s *Server) handleStaffListInvoices(w http.ResponseWriter, r *http.Request)
 				&inv.EncounterID, &inv.AppointmentID,
 				&inv.InvoiceNumber, &inv.Status, &inv.Currency,
 				&inv.SubtotalCents, &inv.DiscountCents, &inv.TotalCents, &inv.PaidCents,
+				&inv.PayerType, &inv.HMOProvider, &inv.HMOMemberID, &inv.HMOCoveredCents,
 				&inv.Notes, &inv.IssuedAt, &inv.VoidedAt,
 				&inv.CreatedByName, &inv.CreatedAt, &inv.UpdatedAt,
 			); err != nil {
@@ -376,6 +382,10 @@ func (s *Server) handleStaffCreateInvoice(w http.ResponseWriter, r *http.Request
 		AppointmentID     *uuid.UUID               `json:"appointment_id"`
 		Currency          string                   `json:"currency"`
 		DiscountCents     int64                    `json:"discount_cents"`
+		PayerType         string                   `json:"payer_type"`
+		HMOProvider       string                   `json:"hmo_provider"`
+		HMOMemberID       string                   `json:"hmo_member_id"`
+		HMOCoveredCents   int64                    `json:"hmo_covered_cents"`
 		Notes             string                   `json:"notes"`
 		IssueImmediately  bool                     `json:"issue_immediately"`
 		Items             []createInvoiceItemInput `json:"items"`
@@ -395,6 +405,18 @@ func (s *Server) handleStaffCreateInvoice(w http.ResponseWriter, r *http.Request
 	req.Currency = strings.ToUpper(strings.TrimSpace(req.Currency))
 	if req.Currency == "" {
 		req.Currency = "NGN"
+	}
+	req.PayerType = strings.TrimSpace(req.PayerType)
+	if req.PayerType == "" {
+		req.PayerType = "self_pay"
+	}
+	if req.PayerType != "self_pay" && req.PayerType != "hmo" {
+		writeAPIError(w, http.StatusBadRequest, "validation_error", "payer_type must be self_pay or hmo", nil)
+		return
+	}
+	if req.HMOCoveredCents < 0 {
+		writeAPIError(w, http.StatusBadRequest, "validation_error", "hmo_covered_cents cannot be negative", nil)
+		return
 	}
 
 	for _, it := range req.Items {
@@ -440,12 +462,14 @@ func (s *Server) handleStaffCreateInvoice(w http.ResponseWriter, r *http.Request
 		if err := tx.QueryRow(r.Context(), `
 			INSERT INTO invoices (
 				hospital_id, hospital_patient_id, encounter_id, appointment_id,
-				invoice_number, status, currency, discount_cents, notes, issued_at, created_by_user_id
+				invoice_number, status, currency, discount_cents, payer_type, hmo_provider, hmo_member_id, hmo_covered_cents,
+				notes, issued_at, created_by_user_id
 			)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 			RETURNING id
 		`, hospitalID, req.HospitalPatientID, req.EncounterID, req.AppointmentID,
-			invNumber, status, req.Currency, req.DiscountCents, strings.TrimSpace(req.Notes), issuedAt, actor.UserID,
+			invNumber, status, req.Currency, req.DiscountCents, req.PayerType, strings.TrimSpace(req.HMOProvider), strings.TrimSpace(req.HMOMemberID), req.HMOCoveredCents,
+			strings.TrimSpace(req.Notes), issuedAt, actor.UserID,
 		).Scan(&invoiceID); err != nil {
 			return err
 		}
@@ -475,6 +499,10 @@ func (s *Server) handleStaffCreateInvoice(w http.ResponseWriter, r *http.Request
 		}
 		writeAPIError(w, http.StatusInternalServerError, "db_error", "failed to create invoice", nil)
 		return
+	}
+
+	if req.IssueImmediately {
+		s.notifyPatient(r.Context(), hospitalID, inv.HospitalPatientID, "invoice_issued", "New invoice issued", "Invoice "+inv.InvoiceNumber+" has been issued to your account.", "/app/records")
 	}
 
 	s.audit.Record(r.Context(), r, audit.Entry{
@@ -858,6 +886,8 @@ func (s *Server) handleStaffIssueInvoice(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	s.notifyPatient(r.Context(), hospitalID, inv.HospitalPatientID, "invoice_issued", "New invoice issued", "Invoice "+inv.InvoiceNumber+" has been issued to your account.", "/app/records")
+
 	s.audit.Record(r.Context(), r, audit.Entry{
 		HospitalID:   &hospitalID,
 		ActorUserID:  &actor.UserID,
@@ -1028,6 +1058,19 @@ func (s *Server) handleStaffRecordPayment(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	// Email receipt if patient has an email on file
+	var patientEmail string
+	_ = s.db.WithStaffTx(r.Context(), hospitalID, func(tx pgx.Tx) error {
+		return tx.QueryRow(r.Context(), `SELECT email FROM hospital_patients WHERE id = $1`, inv.HospitalPatientID).Scan(&patientEmail)
+	})
+	if patientEmail != "" {
+		s.mailer.SendAsync(
+			patientEmail,
+			"CareFlow Payment Receipt "+payment.ReceiptNumber,
+			fmt.Sprintf("Thank you for your payment of %.2f %s for invoice %s.\nReceipt: %s", float64(payment.AmountCents)/100.0, inv.Currency, inv.InvoiceNumber, payment.ReceiptNumber),
+		)
+	}
+
 	s.audit.Record(r.Context(), r, audit.Entry{
 		HospitalID:   &hospitalID,
 		ActorUserID:  &actor.UserID,
@@ -1058,6 +1101,7 @@ func (s *Server) handlePatientListInvoices(w http.ResponseWriter, r *http.Reques
 				inv.encounter_id, inv.appointment_id,
 				inv.invoice_number, inv.status, inv.currency,
 				inv.subtotal_cents, inv.discount_cents, inv.total_cents, inv.paid_cents,
+				inv.payer_type, inv.hmo_provider, inv.hmo_member_id, inv.hmo_covered_cents,
 				inv.notes, inv.issued_at, inv.voided_at,
 				COALESCE(u.full_name, ''), inv.created_at, inv.updated_at
 			FROM invoices inv
@@ -1080,6 +1124,7 @@ func (s *Server) handlePatientListInvoices(w http.ResponseWriter, r *http.Reques
 				&inv.EncounterID, &inv.AppointmentID,
 				&inv.InvoiceNumber, &inv.Status, &inv.Currency,
 				&inv.SubtotalCents, &inv.DiscountCents, &inv.TotalCents, &inv.PaidCents,
+				&inv.PayerType, &inv.HMOProvider, &inv.HMOMemberID, &inv.HMOCoveredCents,
 				&inv.Notes, &inv.IssuedAt, &inv.VoidedAt,
 				&inv.CreatedByName, &inv.CreatedAt, &inv.UpdatedAt,
 			); err != nil {
@@ -1238,4 +1283,65 @@ func maxInt64(a, b int64) int64 {
 		return a
 	}
 	return b
+}
+
+func (s *Server) handleStaffListHMOClaims(w http.ResponseWriter, r *http.Request) {
+	hospitalID := auth.HospitalIDFromContext(r.Context())
+
+	claims := make([]invoiceDTO, 0)
+	var totalClaimedCents int64
+	err := s.db.WithStaffTx(r.Context(), hospitalID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(r.Context(), `
+			SELECT
+				inv.id, inv.hospital_id, inv.hospital_patient_id,
+				hp.full_name, hp.mrn,
+				inv.encounter_id, inv.appointment_id,
+				inv.invoice_number, inv.status, inv.currency,
+				inv.subtotal_cents, inv.discount_cents, inv.total_cents, inv.paid_cents,
+				inv.payer_type, inv.hmo_provider, inv.hmo_member_id, inv.hmo_covered_cents,
+				inv.notes, inv.issued_at, inv.voided_at,
+				COALESCE(u.full_name, ''), inv.created_at, inv.updated_at
+			FROM invoices inv
+			JOIN hospital_patients hp ON hp.id = inv.hospital_patient_id
+			LEFT JOIN users u ON u.id = inv.created_by_user_id
+			WHERE inv.payer_type = 'hmo' AND inv.status <> 'void'
+			ORDER BY inv.created_at DESC
+			LIMIT 200
+		`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var inv invoiceDTO
+			if err := rows.Scan(
+				&inv.ID, &inv.HospitalID, &inv.HospitalPatientID,
+				&inv.PatientName, &inv.PatientMRN,
+				&inv.EncounterID, &inv.AppointmentID,
+				&inv.InvoiceNumber, &inv.Status, &inv.Currency,
+				&inv.SubtotalCents, &inv.DiscountCents, &inv.TotalCents, &inv.PaidCents,
+				&inv.PayerType, &inv.HMOProvider, &inv.HMOMemberID, &inv.HMOCoveredCents,
+				&inv.Notes, &inv.IssuedAt, &inv.VoidedAt,
+				&inv.CreatedByName, &inv.CreatedAt, &inv.UpdatedAt,
+			); err != nil {
+				return err
+			}
+			inv.BalanceCents = maxInt64(0, inv.TotalCents-inv.PaidCents)
+			inv.Items = []invoiceItemDTO{}
+			inv.Payments = []paymentDTO{}
+			totalClaimedCents += inv.HMOCoveredCents
+			claims = append(claims, inv)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "db_error", "failed to load HMO claims", nil)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"claims":              claims,
+		"total_claimed_cents": totalClaimedCents,
+	})
 }

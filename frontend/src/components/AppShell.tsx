@@ -18,9 +18,10 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { notificationApi } from "../api/client";
+import { authApi, notificationApi } from "../api/client";
 import { useAuth } from "../features/auth/AuthContext";
 import { BrandLogo } from "./BrandLogo";
+import { useToast } from "./Toast";
 
 interface NavItem {
   label: string;
@@ -56,30 +57,54 @@ export function AppShell({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { showToast } = useToast();
   const [moreOpen, setMoreOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [twoFAOpen, setTwoFAOpen] = useState(false);
+  const [twoFASecret, setTwoFASecret] = useState("");
+  const [twoFAUri, setTwoFAUri] = useState("");
+  const [twoFACode, setTwoFACode] = useState("");
+
+  const isStaffNotif = Boolean(user && workspace === "staff" && activeHospitalId);
+  const isPatientNotif = Boolean(user && workspace === "patient" && user.patient_id);
+  const showBell = isStaffNotif || isPatientNotif;
 
   const notificationsQuery = useQuery({
-    queryKey: ["staff", activeHospitalId, "notifications"],
-    queryFn: () => notificationApi.list(activeHospitalId!),
-    enabled: Boolean(user && workspace === "staff" && activeHospitalId),
+    queryKey: isStaffNotif
+      ? ["staff", activeHospitalId, "notifications"]
+      : ["patient", "notifications"],
+    queryFn: () =>
+      isStaffNotif
+        ? notificationApi.list(activeHospitalId!)
+        : notificationApi.listPatient(),
+    enabled: showBell,
     refetchInterval: 15000,
   });
 
   const markReadMutation = useMutation({
-    mutationFn: (id: string) => notificationApi.markRead(activeHospitalId!, id),
+    mutationFn: (id: string) =>
+      isStaffNotif
+        ? notificationApi.markRead(activeHospitalId!, id)
+        : notificationApi.markPatientRead(id),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["staff", activeHospitalId, "notifications"],
+        queryKey: isStaffNotif
+          ? ["staff", activeHospitalId, "notifications"]
+          : ["patient", "notifications"],
       });
     },
   });
 
   const markAllReadMutation = useMutation({
-    mutationFn: () => notificationApi.markAllRead(activeHospitalId!),
+    mutationFn: () =>
+      isStaffNotif
+        ? notificationApi.markAllRead(activeHospitalId!)
+        : notificationApi.markAllPatientRead(),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["staff", activeHospitalId, "notifications"],
+        queryKey: isStaffNotif
+          ? ["staff", activeHospitalId, "notifications"]
+          : ["patient", "notifications"],
       });
     },
   });
@@ -158,7 +183,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-white border-r border-slate-200/80 print:hidden">
         <div className="flex items-center justify-between gap-2 h-16 px-5 border-b border-slate-200/80">
           <BrandLogo size="md" showSubtitle subtitle={workspaceSubtitle} />
-          {workspace === "staff" && activeHospitalId && (
+          {showBell && (
             <button
               type="button"
               onClick={() => setNotifOpen((v) => !v)}
@@ -262,14 +287,29 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <p className="text-xs text-slate-500 truncate">{user.email}</p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Sign out"
-              className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition shrink-0"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={async () => {
+                  setTwoFAOpen(true);
+                  const res = await authApi.setup2FA();
+                  setTwoFASecret(res.secret);
+                  setTwoFAUri(res.otpauth_uri);
+                }}
+                title="Two-Factor Authentication (2FA)"
+                className="p-2 rounded-lg text-slate-400 hover:text-[#0b3b66] hover:bg-sky-50 transition"
+              >
+                <Shield className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Sign out"
+                className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </aside>
@@ -281,7 +321,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <BrandLogo size="sm" showSubtitle subtitle={workspaceSubtitle} />
 
           <div className="flex items-center gap-1.5">
-            {workspace === "staff" && activeHospitalId && (
+            {showBell && (
               <button
                 type="button"
                 onClick={() => setNotifOpen((v) => !v)}
@@ -343,7 +383,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
 
         {/* Notifications Popover */}
-        {notifOpen && workspace === "staff" && activeHospitalId && (
+        {notifOpen && showBell && (
           <div
             className="fixed inset-0 z-50 bg-slate-900/20 print:hidden"
             onClick={() => setNotifOpen(false)}
@@ -419,6 +459,87 @@ export function AppShell({ children }: { children: ReactNode }) {
                   ))
                 )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* 2FA Setup Modal */}
+        {twoFAOpen && (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 print:hidden"
+            onClick={() => setTwoFAOpen(false)}
+          >
+            <div
+              className="w-full max-w-md bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-slate-900">
+                  Two-Factor Authentication (TOTP)
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setTwoFAOpen(false)}
+                  className="p-1 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-xs text-slate-600">
+                Add this secret key to Google Authenticator or Authy, then enter
+                the 6-digit code to enable 2FA on your account.
+              </p>
+              {twoFASecret && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
+                  <p className="text-[11px] font-semibold text-slate-500">
+                    Secret Key
+                  </p>
+                  <p className="font-mono text-xs font-bold text-[#0b3b66] break-all">
+                    {twoFASecret}
+                  </p>
+                  <p className="text-[10px] text-slate-400 break-all">
+                    {twoFAUri}
+                  </p>
+                </div>
+              )}
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  maxLength={6}
+                  inputMode="numeric"
+                  placeholder="6-digit code"
+                  value={twoFACode}
+                  onChange={(e) => setTwoFACode(e.target.value)}
+                  className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await authApi.enable2FA(twoFACode);
+                      showToast("Two-factor authentication enabled");
+                      setTwoFACode("");
+                      setTwoFAOpen(false);
+                    } catch {
+                      showToast("Invalid authenticator code", "error");
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#0b3b66] text-white text-xs font-semibold"
+                >
+                  Enable 2FA
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await authApi.disable2FA();
+                  showToast("Two-factor authentication disabled", "info");
+                  setTwoFAOpen(false);
+                }}
+                className="text-xs text-red-600 hover:underline font-medium"
+              >
+                Disable 2FA on this account
+              </button>
             </div>
           </div>
         )}
